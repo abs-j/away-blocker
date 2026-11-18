@@ -61,9 +61,13 @@ class BlockerService : AccessibilityService() {
                 if (Blocking.shouldBlock(pkg, now)) {
                     // Already open when blocking started or a pause ended.
                     block(pkg, now)
-                } else if (pkg in Prefs.blocked) {
+                } else if (pkg == delayPkg) {
+                    // Countdown still running: the app has not been opened yet, so nothing resets.
+                } else {
+                    // Keep the grace window rolling while you stay in an app you already cleared.
+                    if (passUntil.containsKey(pkg)) passUntil[pkg] = now + DelayRules.GRACE_MS
                     // Still using a distracting app: keep the home timer at 0 until you leave it.
-                    Prefs.lastUse = now
+                    if (pkg in Prefs.blocked) Prefs.lastUse = now
                 }
             }
             syncPhoneState()
@@ -142,9 +146,15 @@ class BlockerService : AccessibilityService() {
         currentPkg = pkg
         if (pkg == packageName) return
         val now = System.currentTimeMillis()
+        // Any other window (Home, another app) ends a pending countdown.
+        if (delayView != null && pkg != delayPkg) cancelDelay()
         if (Blocking.shouldBlock(pkg, now)) {
             block(pkg, now)
-        } else if (pkg in Prefs.blocked) {
+        } else if (pkg != prev && pkg != delayPkg &&
+            DelayRules.applies(Prefs.delays[pkg] ?: 0, false, passUntil[pkg] ?: 0L, now)
+        ) {
+            showDelay(pkg, Prefs.delays[pkg] ?: 0, now)
+        } else if (pkg in Prefs.blocked && pkg != delayPkg) {
             // Opening a distracting app that is not being blocked (Focus off, paused or apps not
             // hidden) resets the home timer straight away. Blocked attempts never get here.
             if (pkg != prev) Stats.recordOpen(now, now - maxOf(Prefs.lastUse, Prefs.installTime))
@@ -161,6 +171,8 @@ class BlockerService : AccessibilityService() {
         if (::wm.isInitialized) pauseView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         pauseView = null
         hidePause()
+        delayView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
+        delayView = null
         shield?.let { runCatching { wm.removeView(it) } }
         shield = null
         super.onDestroy()
@@ -385,6 +397,7 @@ class BlockerService : AccessibilityService() {
             Prefs.lastPhoneUse = System.currentTimeMillis()
             unlocked = false
             hidePause()
+            cancelDelay()
         } else if (!unlocked && inUse) {
             unlocked = true
             val now = System.currentTimeMillis()
@@ -395,6 +408,120 @@ class BlockerService : AccessibilityService() {
         }
         synced = true
         postIndicatorNotification()
+    }
+
+    // --- Launch delay: a countdown over the app before it opens, with the time away as the hero. ---
+
+    private var delayView: View? = null
+    private var delayPkg: String? = null
+    private var delayLeft = 0
+    /** App to the time (ms) before which it opens without a countdown, after you continue. */
+    private val passUntil = HashMap<String, Long>()
+
+    private val delayTick = object : Runnable {
+        override fun run() {
+            val v = delayView ?: return
+            delayLeft -= 1
+            if (delayLeft <= 0) { continueDelay(); return }
+            v.findViewWithTag<TextView>("count")?.let { popDigit(it, delayLeft.toString()) }
+            handler.postDelayed(this, 1000)
+        }
+    }
+    private val delayFailsafe = Runnable { cancelDelay() }
+
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    private fun showDelay(pkg: String, secs: Int, now: Long) {
+        if (!::wm.isInitialized || delayView != null) return
+        val ink = 0xFFE9EEF5.toInt()
+        val soft = 0xFF9FB3C8.toInt()
+        fun label(t: String, sp: Float, c: Int) = TextView(this).apply {
+            text = t; textSize = sp; setTextColor(c); gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        val distracting = pkg in Prefs.blocked
+        val name = appLabel(pkg)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF0A0F1C.toInt(), 0xFF112A3A.toInt(), 0xFF0A0F1C.toInt()),
+            )
+            setPadding(64, 64, 64, 64)
+            alpha = 0f
+            isClickable = true // swallow taps so the app underneath cannot be touched
+        }
+        root.addView(label(Blocking.formatDuration(Blocking.awayMillis(now)) + " away", 44f, ink).apply {
+            typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+        })
+        root.addView(label(if (distracting) "Opening $name resets it" else "Opening $name", 16f, soft).apply {
+            setPadding(0, 12, 0, 48)
+        })
+        root.addView(label("", 72f, ink).apply { tag = "count"; typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL) })
+        root.addView(Button(this).apply {
+            text = "Never mind"; isAllCaps = false; setTextColor(ink)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = GradientDrawable().apply {
+                setColor(0x26FFFFFF); cornerRadius = 100f; setStroke(2, 0x40FFFFFF)
+            }
+            setPadding(72, 26, 72, 26)
+            setOnClickListener { declineDelay() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 72 })
+        val p = overlayParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        ).apply {
+            format = PixelFormat.OPAQUE
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        if (runCatching { wm.addView(root, p) }.isFailure) return
+        delayView = root
+        delayPkg = pkg
+        delayLeft = secs
+        root.animate().alpha(1f).setDuration(200).start()
+        root.findViewWithTag<TextView>("count")?.let { popDigit(it, secs.toString()) }
+        handler.removeCallbacks(delayTick)
+        handler.postDelayed(delayTick, 1000)
+        // Never trap the phone, whatever the delay was set to.
+        handler.removeCallbacks(delayFailsafe)
+        handler.postDelayed(delayFailsafe, secs * 1000L + 60_000L)
+    }
+
+    /** Countdown finished: the app is now really being opened, so the away timer resets for a distracting app. */
+    private fun continueDelay() {
+        val pkg = delayPkg
+        val now = System.currentTimeMillis()
+        if (pkg != null) {
+            passUntil[pkg] = now + DelayRules.GRACE_MS
+            if (pkg in Prefs.blocked) {
+                Stats.recordOpen(now, now - maxOf(Prefs.lastUse, Prefs.installTime))
+                Prefs.lastUse = now
+            }
+        }
+        hideDelay()
+    }
+
+    private fun declineDelay() {
+        hideDelay()
+        currentPkg = null
+        performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    /** Dropped without opening the app (you left, or the screen turned off). */
+    private fun cancelDelay() = hideDelay()
+
+    private fun hideDelay() {
+        handler.removeCallbacks(delayTick)
+        handler.removeCallbacks(delayFailsafe)
+        delayView?.let { v ->
+            v.animate().alpha(0f).setDuration(200).withEndAction { runCatching { wm.removeView(v) } }.start()
+        }
+        delayView = null
+        delayPkg = null
     }
 
     // --- Unlock pause: a short full-screen count after unlocking, to think before using the phone. ---
@@ -558,7 +685,7 @@ class BlockerService : AccessibilityService() {
     /**
      * Lock screen notification, in whole minutes since you last used the phone. A system chronometer
      * counts seconds, so this is plain text instead, refreshed whenever the screen wakes and each
-     * minute while it stays on. Not shown while the phone is in use or before the chosen untouched time (default 1 hour).
+     * minute while it stays on. Not shown while the phone is in use or before the chosen untouched time (default 15 minutes).
      */
     private fun postIndicatorNotification() {
         val nm = getSystemService(NotificationManager::class.java)

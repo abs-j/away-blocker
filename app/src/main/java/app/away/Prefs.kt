@@ -151,9 +151,9 @@ object Prefs {
         get() = sp.getLong("lastPhoneUse", 0L)
         set(v) = sp.edit().putLong("lastPhoneUse", v).apply()
 
-    /** Minutes untouched before the lock screen timer appears. 0 shows it always. */
+    /** Minutes untouched before the lock screen timer appears (default 15). 0 shows it always. */
     var indicatorAfterMin: Int
-        get() = sp.getInt("indicatorAfterMin", 60)
+        get() = sp.getInt("indicatorAfterMin", 15)
         set(v) = sp.edit().putInt("indicatorAfterMin", v.coerceIn(0, 24 * 60)).apply()
 
     /** Apps the user said no to when Away suggested adding them to the distracting list. */

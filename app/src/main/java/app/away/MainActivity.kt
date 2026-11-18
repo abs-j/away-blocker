@@ -13,6 +13,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.scale
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloat
@@ -361,12 +363,18 @@ fun HomeScreen(onRunSetup: () -> Unit = {}) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var enabled by remember { mutableStateOf(Prefs.enabled) }
+    var focus by remember { mutableStateOf(FocusState.of(Prefs.enabled, Prefs.focusBlocksApps, Prefs.focusHoldsNotifs)) }
+    val enabled = focus.on
+    val blocksApps = focus.hide
+    val holdsNotifs = focus.hold
+    fun applyFocus(s: FocusState) {
+        focus = s
+        Prefs.enabled = s.on; Prefs.focusBlocksApps = s.hide; Prefs.focusHoldsNotifs = s.hold
+        TriageListener.syncNow()
+    }
     var sched by remember { mutableStateOf(Prefs.scheduleEnabled) }
     var start by remember { mutableIntStateOf(Prefs.startMin) }
     var end by remember { mutableIntStateOf(Prefs.endMin) }
-    var blocksApps by remember { mutableStateOf(Prefs.focusBlocksApps) }
-    var holdsNotifs by remember { mutableStateOf(Prefs.focusHoldsNotifs) }
     var countdown by remember { mutableIntStateOf(0) }
     // Which schedule time is being edited: 0 none, 1 start, 2 end.
     var picking by remember { mutableIntStateOf(0) }
@@ -412,8 +420,8 @@ fun HomeScreen(onRunSetup: () -> Unit = {}) {
         !blocksApps && !holdsNotifs -> "On, nothing selected"
         else -> listOfNotNull(
             "Apps hidden".takeIf { blocksApps && !paused },
-            "Apps unlocked until ${clock(Prefs.unlockUntil)}".takeIf { blocksApps && paused },
-            "Notifications held".takeIf { holdsNotifs },
+            "Unlocked until ${clock(Prefs.unlockUntil)}".takeIf { blocksApps && paused },
+            "Alerts held".takeIf { holdsNotifs },
         ).joinToString(" · ")
     }
     val active = enabled && focusOn
@@ -423,156 +431,8 @@ fun HomeScreen(onRunSetup: () -> Unit = {}) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Spacer(Modifier.height(12.dp))
-        // Hero: the distraction-free timer, as a glowing ring that fills toward the next milestone.
-        val away = Blocking.awayMillis(now)
-        val nextMark = Streak.next(away)
-        val shown = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(away / 60_000L) {
-            shown.animateTo((away / 60_000L).toFloat(), androidx.compose.animation.core.tween(1500, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-        }
-        Box(
-            Modifier.fillMaxWidth().staggerIn(0).cascade(0)
-                .glass(RoundedCornerShape(34.dp), 0.05f)
-                .background(Brush.verticalGradient(listOf(Glow.Indigo.copy(alpha = if (active) 0.34f else 0.16f), Glow.Violet.copy(alpha = 0.08f), Color.Transparent)))
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-        ) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("SINCE A DISTRACTING APP", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, letterSpacing = 1.6.sp)
-                StreakRing(Streak.progress(away), Modifier.fillMaxWidth(0.8f).padding(vertical = 4.dp)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            Blocking.formatDuration((shown.value * 60_000L).toLong()),
-                            style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
-                            maxLines = 1, softWrap = false, color = cs.onSurface,
-                        )
-                        Text("next: ${fmtUse(nextMark)}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    }
-                }
-                Text(
-                    Motivation.line(away, Stats.best, maxOf(Prefs.lastUse, Prefs.installTime)),
-                    style = MaterialTheme.typography.titleMedium, color = cs.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-                Spacer(Modifier.height(14.dp))
-                val dot by rememberLoop(0.35f, 1f, 1100)
-                Row(
-                    Modifier.glass(CircleShape, if (active) 0.12f else 0.06f).padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.size(8.dp).graphicsLayer { alpha = if (active) dot else 0.5f }.clip(CircleShape).background(if (active) Glow.Mint else cs.onSurfaceVariant))
-                    Text(
-                        when {
-                            active -> "Focus on"
-                            enabled && sched -> "Focus starts ${fmtTime(start)}"
-                            else -> "Focus off"
-                        },
-                        style = MaterialTheme.typography.labelLarge, color = if (active) cs.onSurface else cs.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        // Focus settings.
-        Panel(Modifier.staggerIn(1).cascade(1)) {
-            Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch, onValueChange = {
-                enabled = it; Prefs.enabled = it; TriageListener.syncNow()
-            }).padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Focus", style = MaterialTheme.typography.titleLarge)
-                    Text(status, style = MaterialTheme.typography.bodyMedium, color = if (active) cs.primary else cs.onSurfaceVariant)
-                }
-                Switch(checked = enabled, onCheckedChange = null, colors = awaySwitchColors())
-            }
-            Divider()
-            ToggleRow("Hide distracting apps", "Blocked, and hidden from the launcher", blocksApps) {
-                blocksApps = it; Prefs.focusBlocksApps = it
-            }
-            ToggleRow("Hold notifications", "Urgent ones still come through", holdsNotifs) {
-                holdsNotifs = it; Prefs.focusHoldsNotifs = it; TriageListener.syncNow()
-            }
-            Divider()
-            ToggleRow("Daily schedule", if (sched && start == end) "Start and end are the same, so Focus never runs" else if (sched) "Focus runs ${fmtTime(start)} to ${fmtTime(end)}" else "Focus runs whenever it is on", sched) {
-                sched = it; Prefs.scheduleEnabled = it; TriageListener.syncNow()
-            }
-            AnimatedVisibility(sched, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { picking = 1 }) { Text("From ${fmtTime(start)}") }
-                    FilledTonalButton(onClick = { picking = 2 }) { Text("To ${fmtTime(end)}") }
-                }
-            }
-        }
-
-        Panel(Modifier.staggerIn(2).cascade(2)) {
-            var after by remember { mutableIntStateOf(Prefs.indicatorAfterMin) }
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Lock screen timer", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        if (after == 0) "Shown whenever the phone is idle" else "Appears after ${fmtUse(after * 60_000L)} untouched",
-                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                    )
-                }
-                TextButton(
-                    onClick = { after = (after - 15).coerceAtLeast(0); Prefs.indicatorAfterMin = after },
-                    modifier = Modifier.semantics { contentDescription = "Show 15 minutes sooner" },
-                ) { Text("-15m") }
-                TextButton(
-                    onClick = { after = (after + 15).coerceAtMost(24 * 60); Prefs.indicatorAfterMin = after },
-                    modifier = Modifier.semantics { contentDescription = "Show 15 minutes later" },
-                ) { Text("+15m") }
-            }
-        }
-
-        Panel(Modifier.staggerIn(3).cascade(3)) {
-            var mode by remember { mutableIntStateOf(Prefs.unlockPause) }
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Unlock pause", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    when (mode) {
-                        0 -> "Off"
-                        1 -> "A 5 second pause after every unlock, to think before you go in"
-                        2 -> "A 5 second pause after unlocking during Focus hours"
-                        else -> "A 5 second pause when you have gone an hour or more without a distracting app"
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
-                )
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Off", "Every unlock", "Focus hours", "Streak 1h+").forEachIndexed { i, label ->
-                        FilterChip(
-                            selected = mode == i, onClick = { mode = i; Prefs.unlockPause = i },
-                            colors = awayChipColors(), border = chipBorder(mode == i),
-                            label = { Text(label, maxLines = 1, softWrap = false) },
-                        )
-                    }
-                }
-            }
-        }
-
-        WeekStats(now)
-
-        // Unlock, only while apps are actually being hidden.
-        AnimatedVisibility(Blocking.isActive(now) && (!paused || countdown > 0), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Panel {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Need a distracting app?", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Wait 30 seconds and apps unlock for 10 minutes. Notifications stay held.",
-                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
-                    )
-                    if (countdown > 0) {
-                        GlowBar(1f - countdown / 30f, Glow.Indigo)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Unlocking in ${countdown}s", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            TextButton(onClick = { countdown = 0 }) { Text("Cancel") }
-                        }
-                    } else {
-                        FilledTonalButton(onClick = { countdown = 30 }) { Text("Unlock apps for 10 min") }
-                    }
-                }
-            }
-        }
-
         // Setup: only shown when something is missing.
-        AnimatedVisibility(!a11y || !a11yRunning || !listener) {
+        AnimatedVisibility(!a11y || !a11yRunning || !listener, Modifier.staggerIn(0)) {
             Card(
                 Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(containerColor = cs.errorContainer, contentColor = cs.onErrorContainer),
@@ -603,6 +463,162 @@ fun HomeScreen(onRunSetup: () -> Unit = {}) {
             }
         }
 
+
+        // The one control: a master switch with its two options beneath it.
+        val dot by rememberLoop(0.35f, 1f, 1100)
+        Column(
+            Modifier.fillMaxWidth().staggerIn(1).cascade(1)
+                .glass(RoundedCornerShape(32.dp), 0.05f)
+                .background(Brush.verticalGradient(listOf(Glow.Indigo.copy(alpha = if (active) 0.34f else 0.10f), Glow.Violet.copy(alpha = 0.06f), Color.Transparent)))
+                .animateContentSize(androidx.compose.animation.core.spring(stiffness = 400f)),
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .toggleable(enabled, role = Role.Switch, onValueChange = { applyFocus(focus.withMaster(it)) })
+                    .padding(start = 24.dp, end = 20.dp, top = 22.dp, bottom = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Focus", style = MaterialTheme.typography.headlineMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.size(8.dp).graphicsLayer { alpha = if (active) dot else 0.5f }.clip(CircleShape).background(if (active) Glow.Mint else cs.onSurfaceVariant))
+                        Text(status, style = MaterialTheme.typography.bodyMedium, color = if (active) cs.onSurface else cs.onSurfaceVariant)
+                    }
+                }
+                Switch(checked = enabled, onCheckedChange = null, colors = awaySwitchColors(), modifier = Modifier.scale(1.25f))
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FocusOption(
+                    "Hide apps", "Blocked and hidden from home",
+                    Icons.Outlined.Lock, focus.hide, Modifier.weight(1f).fillMaxHeight(),
+                ) { applyFocus(focus.withHide(it)) }
+                FocusOption(
+                    "Hold alerts", "Held until Focus ends. Urgent ones pass",
+                    Icons.Outlined.Notifications, focus.hold, Modifier.weight(1f).fillMaxHeight(),
+                ) { applyFocus(focus.withHold(it)) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Divider()
+            ToggleRow(
+                "Daily schedule",
+                if (sched && start == end) "Start and end are the same, so Focus never runs"
+                else if (sched) "Runs ${fmtTime(start)} to ${fmtTime(end)}" else "Runs whenever Focus is on",
+                sched,
+            ) { sched = it; Prefs.scheduleEnabled = it; TriageListener.syncNow() }
+            AnimatedVisibility(sched, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { picking = 1 }) { Text("From ${fmtTime(start)}") }
+                    FilledTonalButton(onClick = { picking = 2 }) { Text("To ${fmtTime(end)}") }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+
+        // Unlock, only while apps are actually being hidden.
+        AnimatedVisibility(Blocking.isActive(now) && (!paused || countdown > 0), Modifier.staggerIn(2), enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Panel {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Need a distracting app?", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Wait 30 seconds and apps unlock for 10 minutes. Notifications stay held.",
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                    )
+                    if (countdown > 0) {
+                        GlowBar(1f - countdown / 30f, Glow.Indigo)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Unlocking in ${countdown}s", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { countdown = 0 }) { Text("Cancel") }
+                        }
+                    } else {
+                        FilledTonalButton(onClick = { countdown = 30 }) { Text("Unlock apps for 10 min") }
+                    }
+                }
+            }
+        }
+
+
+        // Hero: the distraction-free timer, as a glowing ring that fills toward the next milestone.
+        val away = Blocking.awayMillis(now)
+        val nextMark = Streak.next(away)
+        val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(away / 60_000L) {
+            shown.animateTo((away / 60_000L).toFloat(), androidx.compose.animation.core.tween(1500, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+        Box(
+            Modifier.fillMaxWidth().staggerIn(3).cascade(3)
+                .glass(RoundedCornerShape(34.dp), 0.05f)
+                .background(Brush.verticalGradient(listOf(Glow.Indigo.copy(alpha = 0.16f), Glow.Violet.copy(alpha = 0.08f), Color.Transparent)))
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+        ) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("SINCE A DISTRACTING APP", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, letterSpacing = 1.6.sp)
+                StreakRing(Streak.progress(away), Modifier.fillMaxWidth(0.8f).padding(vertical = 4.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            Blocking.formatDuration((shown.value * 60_000L).toLong()),
+                            style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
+                            maxLines = 1, softWrap = false, color = cs.onSurface,
+                        )
+                        Text("next: ${fmtUse(nextMark)}", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    }
+                }
+                Text(
+                    Motivation.line(away, Stats.best, maxOf(Prefs.lastUse, Prefs.installTime)),
+                    style = MaterialTheme.typography.titleMedium, color = cs.onSurface, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+            }
+        }
+
+
+        // Reminders that shape how you use the phone, grouped in one place.
+        SectionLabel("Reminders")
+        Panel(Modifier.staggerIn(4).cascade(4)) {
+            var after by remember { mutableIntStateOf(Prefs.indicatorAfterMin) }
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Lock screen timer", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (after == 0) "Shown whenever the phone is idle" else "Appears after ${fmtUse(after * 60_000L)} untouched",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = { after = (after - 15).coerceAtLeast(0); Prefs.indicatorAfterMin = after },
+                    modifier = Modifier.semantics { contentDescription = "Show 15 minutes sooner" },
+                ) { Text("-15m") }
+                TextButton(
+                    onClick = { after = (after + 15).coerceAtMost(24 * 60); Prefs.indicatorAfterMin = after },
+                    modifier = Modifier.semantics { contentDescription = "Show 15 minutes later" },
+                ) { Text("+15m") }
+            }
+            Divider()
+            var mode by remember { mutableIntStateOf(Prefs.unlockPause) }
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Unlock pause", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when (mode) {
+                        0 -> "Off"
+                        1 -> "A 5 second pause after every unlock, to think before you go in"
+                        2 -> "A 5 second pause after unlocking during Focus hours"
+                        else -> "A 5 second pause when you have gone an hour or more without a distracting app"
+                    },
+                    style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Off", "Every unlock", "Focus hours", "Streak 1h+").forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = mode == i, onClick = { mode = i; Prefs.unlockPause = i },
+                            colors = awayChipColors(), border = chipBorder(mode == i),
+                            label = { Text(label, maxLines = 1, softWrap = false) },
+                        )
+                    }
+                }
+            }
+        }
+
+        SectionLabel("Progress")
+        WeekStats(now)
+
         // Troubleshooting links, kept quiet at the bottom.
         var about by remember { mutableStateOf(false) }
         if (about) AboutDialog(onDismiss = { about = false }, onRunSetup = { about = false; onRunSetup() })
@@ -615,6 +631,34 @@ fun HomeScreen(onRunSetup: () -> Unit = {}) {
                 Text("Battery settings")
             }
         }
+    }
+}
+
+/** One of Focus's two options: a tile that lights up when on. The whole tile toggles. */
+@Composable
+private fun FocusOption(title: String, hint: String, icon: ImageVector, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(22.dp)
+    val tint by animateColorAsState(if (on) Glow.Indigo.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.04f), label = "tile")
+    val edge by animateColorAsState(if (on) Glow.Indigo else Color.White.copy(alpha = 0.14f), label = "edge")
+    Column(
+        modifier.pressScale(src, 0.97f).clip(shape).background(tint)
+            .border(1.dp, edge, shape)
+            .toggleable(
+                value = on, role = Role.Switch, interactionSource = src, indication = null,
+                onValueChange = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(it) },
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, Modifier.size(22.dp), tint = if (on) Color.White else Glow.InkDim)
+            Spacer(Modifier.weight(1f))
+            Text(if (on) "On" else "Off", style = MaterialTheme.typography.labelMedium, color = if (on) Glow.Mint else Glow.InkDim)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, color = if (on) Color.White else MaterialTheme.colorScheme.onSurface)
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -773,6 +817,7 @@ fun AppsScreen() {
     val ctx = LocalContext.current
     val apps = rememberInstalledApps()
     var blocked by remember { mutableStateOf(Prefs.blocked) }
+    var delays by remember { mutableStateOf(Prefs.delays) }
     // Order is fixed when the screen opens so rows do not jump while you tick them.
     val initial = remember { Prefs.blocked }
     var q by remember { mutableStateOf("") }
@@ -793,6 +838,17 @@ fun AppsScreen() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(app.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                if (on) {
+                    val secs = delays[app.pkg] ?: 0
+                    TextButton(
+                        onClick = {
+                            val n = if (secs == 0) DelayRules.DEFAULT_SECS else DelayRules.next(secs)
+                            delays = if (n == 0) delays - app.pkg else delays + (app.pkg to n)
+                            Prefs.delays = delays
+                        },
+                        modifier = Modifier.semantics { contentDescription = "Launch delay for ${app.label}: ${DelayRules.label(secs)}" },
+                    ) { Text("Delay ${DelayRules.label(secs)}") }
+                }
                 Checkbox(checked = on, onCheckedChange = null)
             }
         }
@@ -801,7 +857,7 @@ fun AppsScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePad) {
         item {
             val count = apps.count { it.pkg in blocked }
-            PageHeader("Distracting apps", "$count selected · hidden and blocked while Focus is on")
+            PageHeader("Distracting apps", "$count selected · blocked while Focus is on. When not blocked, a Delay makes you wait and see your time away before opening.")
         }
         item {
             OutlinedTextField(

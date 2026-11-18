@@ -10,9 +10,9 @@
 - Unlock: open this app, wait a 30 second countdown, then blocking pauses for 10 minutes.
 
 ## 2. Time-away indicator
-- Floating overlay pill showing time since you last used a blocked app (e.g. `3h 12m`).
-- Resets the moment any app on the distracting list is opened and not blocked (Focus off, paused, or app hiding unticked), and stays at 0 while you use it. Blocked attempts do not reset it.
-- Also shown in an ongoing notification on the lock screen, but only once the phone has sat untouched for a chosen time (default 1 hour, adjustable in Focus; 0 = always). Hidden while the phone is in use.
+- Time away is the time since you last used a distracting app. It resets the moment one is actually opened and not blocked; blocked attempts do not reset it.
+- It is not on the home screen. It appears as the hero of the launch delay countdown (section 9), so you see it at the moment it matters.
+- The lock screen notification shows "Untouched for X" (time since the phone was last used), only once the phone has sat untouched for a chosen time (default 15 minutes, adjustable in Focus; 0 = always). Hidden while the phone is in use.
 
 ## 3. Notification triage
 - During focus, suppress all notifications and store them.
@@ -32,15 +32,15 @@
 
 ## 4. Launcher (Olauncher-style, same APK)
 - `LauncherActivity` is a HOME activity; user sets Away as default home app. `MainActivity` stays as settings (long-press home to open).
-- Home: clock, date, large time-away counter, digest line (`N urgent · M held`, taps to Digest), pinned apps as plain text. Pure black, text only.
+- Home: clock, date, a small screen time line (`2h 14m today`, needs Usage access, taps to the Usage tab), held count, pinned apps as plain text. Pure black, text only.
 - Focus mode: while blocking is active, home shows only the first 4 pinned apps and blocked apps are hidden from home and drawer until the existing unlock pause.
 - Swipe up: search-first drawer (prefix, word prefix, substring, initials, subsequence; a lone match auto-opens after 400 ms unless you keep typing). Swipe left: camera (or chosen app). Swipe right: phone (or chosen app). Double tap: lock screen (accessibility action).
-- Long-press an app: pin, rename, per-app launch delay (off/5/10/15 s with cancel), set as swipe app, hide. Hidden apps are restored in the Launcher tab of settings.
+- Long-press an app: pin, rename, per-app launch delay (off/5/10/15/30 s with cancel), set as swipe app, hide. Hidden apps are restored in the Launcher tab of settings.
 - Cut: intent prompt, daily wallpaper.
 
 ## 5. Focus mode
 - One Focus switch and one optional daily schedule replace the separate Blocking and Hold settings.
-- Two checkboxes choose what Focus does: hide distracting apps (blocker + launcher hiding) and hold notifications.
+- The Focus switch drives two option tiles: hide distracting apps (blocker + launcher hiding) and hold notifications. Turning Focus on turns both on, off turns both off. Each tile can be changed alone, and Focus stays on only while at least one tile is on.
 - During a hold, new urgent notifications break through once as a high-priority alert; everything else returns when Focus ends.
 - The 30-second unlock pauses only app hiding for 10 minutes; notifications stay held.
 - Existing installs migrate once: old Blocking and Hold settings map onto Focus and its two checkboxes.
@@ -57,6 +57,12 @@
 ## 8. Unlock pause
 - After unlocking, a full-screen overlay counts 5 to 0 showing the time since a distracting app and a short prompt. Continue appears at 0; Lock phone is always available.
 - Setting: off, every unlock, Focus hours only, or only when the streak is at least an hour. No skips. Not shown during calls.
+
+## 9. Launch delay
+- Each app can have a delay (off/5/10/15/30 s), set from the Distracting apps list or by long-pressing an app in the launcher. Default when switched on is 10 s.
+- A hard block always wins. When an app is not blocked (Focus off, Focus not hiding apps, or the unlock pause), opening it by any route (launcher, notification, Recents) shows a full-screen countdown from the accessibility service. The hero is the time away; the line below says that opening a distracting app resets it. Never mind goes Home; at 0 the app opens.
+- The away timer resets only when the countdown ends, not when the app is first detected. After continuing, the app opens without a new countdown for 60 seconds, extended while you stay in it.
+- The launcher runs its own countdown only if the accessibility service is not running.
 
 ## Screens
 Home (counter, on/off), Blocked apps + schedule, Digest, Permissions setup.

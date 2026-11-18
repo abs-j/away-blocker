@@ -288,8 +288,20 @@ fun LauncherRoot(resumeRev: Int) {
 
     val focus = Blocking.isActive(now) && !Blocking.isPaused(now)
 
+    var screenMs by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(resumeRev) {
+        while (true) {
+            screenMs = withContext(Dispatchers.Default) {
+                if (UsageTracker.hasAccess(ctx)) UsageTracker.today(ctx).values.sum() else null
+            }
+            delay(60_000)
+        }
+    }
+
     fun go(app: AppEntry) {
-        val d = Prefs.delays[app.pkg] ?: 0
+        // The accessibility service shows the countdown (with time away) on every route into the app;
+        // this one only covers the case where the service is not running.
+        val d = if (BlockerService.instance != null) 0 else (Prefs.delays[app.pkg] ?: 0)
         if (d > 0) pending = app to d else Apps.launch(ctx, app.pkg)
     }
 
@@ -369,15 +381,14 @@ fun LauncherRoot(resumeRev: Int) {
                 Modifier.staggerIn(0), fontSize = 68.sp, fontWeight = FontWeight.ExtraLight,
             )
             Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(now)), Modifier.staggerIn(1), color = Dim, fontSize = 16.sp)
-            val away = Blocking.awayMillis(now)
-            Text(
-                Blocking.formatDuration(away) + " away",
-                Modifier.padding(top = 20.dp).staggerIn(2), fontSize = 30.sp,
-            )
-            Text(
-                Motivation.line(away, Stats.best, maxOf(Prefs.lastUse, Prefs.installTime)),
-                Modifier.padding(top = 2.dp).staggerIn(3), color = Dim, fontSize = 16.sp,
-            )
+            // Screen time today (needs Usage access); tap to open the Usage tab. Away time lives on the launch delay.
+            screenMs?.let { ms ->
+                Text(
+                    Blocking.formatDuration(ms) + " today",
+                    Modifier.padding(top = 4.dp).staggerIn(2).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(1) }),
+                    color = Dim, fontSize = 16.sp,
+                )
+            }
             // Live count of what is held right now, not the digest history.
             val held = TriageListener.heldCount.intValue
             if (held > 0) {
@@ -489,8 +500,8 @@ fun LauncherRoot(resumeRev: Int) {
                             menuApp = null; localRev++
                         }
                         MenuItem("Rename") { renaming = app; menuApp = null }
-                        MenuItem("Launch delay: ${if (delaySecs == 0) "off" else "${delaySecs}s"}") {
-                            val next = when (delaySecs) { 0 -> 5; 5 -> 10; 10 -> 15; else -> 0 }
+                        MenuItem("Launch delay: ${DelayRules.label(delaySecs)}") {
+                            val next = DelayRules.next(delaySecs)
                             Prefs.delays = Prefs.delays.toMutableMap().also { if (next == 0) it.remove(app.pkg) else it[app.pkg] = next }
                             menuApp = null; localRev++
                         }
