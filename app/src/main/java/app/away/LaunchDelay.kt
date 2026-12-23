@@ -9,7 +9,7 @@ object DelayRules {
     val STEPS = listOf(0, 5, 10, 15, 30)
 
     /** Seconds used the first time a delay is switched on. */
-    const val DEFAULT_SECS = 10
+    const val DEFAULT_SECS = 5
 
     /** How long an app stays open without a new countdown after you continue, and between uses. */
     const val GRACE_MS = 60_000L

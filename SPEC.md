@@ -59,7 +59,7 @@
 - Setting: off, every unlock, Focus hours only, or only when the streak is at least an hour. No skips. Not shown during calls.
 
 ## 9. Launch delay
-- Each app can have a delay (off/5/10/15/30 s), set from the Distracting apps list or by long-pressing an app in the launcher. Default when switched on is 10 s.
+- Each app can have a delay (off/5/10/15/30 s), set from the Distracting apps list or by long-pressing an app in the launcher. Default when switched on is 5 s.
 - A hard block always wins. When an app is not blocked (Focus off, Focus not hiding apps, or the unlock pause), opening it by any route (launcher, notification, Recents) shows a full-screen countdown from the accessibility service. The hero is the time away; the line below says that opening a distracting app resets it. Never mind goes Home; at 0 the app opens.
 - The away timer resets only when the countdown ends, not when the app is first detected. After continuing, the app opens without a new countdown for 60 seconds, extended while you stay in it.
 - The launcher runs its own countdown only if the accessibility service is not running.
