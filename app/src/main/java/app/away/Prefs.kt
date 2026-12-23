@@ -54,8 +54,9 @@ object Prefs {
         val app = ctx.applicationContext
         sp = app.getSharedPreferences("away", Context.MODE_PRIVATE)
         appCtx = app
-        if (!sp.contains("install")) sp.edit().putLong("install", System.currentTimeMillis()).apply()
         migrateToFocus()
+        migrateFocusChoices()
+        migrateUnlockPause()
         Stats.init(app)
         UsageTracker.init(app)
     }
@@ -81,6 +82,44 @@ object Prefs {
         e.putBoolean("focusMigrated", true).apply()
     }
 
+    /**
+     * Turning Focus off used to clear both of its choices. They are now remembered, so a pair cleared that
+     * way goes back to on, which is what switching Focus on would have done.
+     */
+    private fun migrateFocusChoices() {
+        if (sp.getBoolean("choicesMigrated", false)) return
+        val e = sp.edit().putBoolean("choicesMigrated", true)
+        if (!isOn(Feature.BLOCK_APPS) && !isOn(Feature.HOLD_ALERTS)) {
+            // Focus with nothing picked did nothing, so it must not start now.
+            e.putBoolean("enabled", false).putBoolean(Feature.BLOCK_APPS.key, true).putBoolean(Feature.HOLD_ALERTS.key, true)
+        }
+        e.apply()
+    }
+
+    /**
+     * The unlock pause used to be one number where 0 meant off and 3 meant "after an hour away". It is now a
+     * switch plus a choice of when, and the time-away option is gone, so 3 becomes every unlock.
+     */
+    private fun migrateUnlockPause() {
+        if (sp.contains(Feature.UNLOCK_PAUSE.key)) return
+        val old = sp.getInt("unlockPause", 1)
+        sp.edit().putBoolean(Feature.UNLOCK_PAUSE.key, old != 0).putBoolean("pauseFocusOnly", old == 2).apply()
+    }
+
+    /** Whether a feature is switched on. See [Feature] for the full list. */
+    fun isOn(f: Feature): Boolean = bool(f.key, f.default)
+    fun setOn(f: Feature, v: Boolean) = putBool(f.key, v)
+
+    /** Show the unlock pause only while Focus is running, instead of on every unlock. */
+    var pauseFocusOnly: Boolean
+        get() = bool("pauseFocusOnly", false)
+        set(v) = putBool("pauseFocusOnly", v)
+
+    /** How the comments under screen time talk to you. */
+    var tone: Tone
+        get() = Tone.entries.getOrElse(sp.getInt("tone", 0)) { Tone.MIX }
+        set(v) = sp.edit().putInt("tone", v.ordinal).apply()
+
     private fun bool(k: String, d: Boolean) = sp.getBoolean(k, d)
     private fun putBool(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
 
@@ -96,16 +135,6 @@ object Prefs {
     var enabled: Boolean
         get() = bool("enabled", false)
         set(v) = putBool("enabled", v)
-
-    /** While Focus is active: hide and block distracting apps. */
-    var focusBlocksApps: Boolean
-        get() = bool("focusBlocksApps", true)
-        set(v) = putBool("focusBlocksApps", v)
-
-    /** While Focus is active: hold notifications (urgent ones still break through). */
-    var focusHoldsNotifs: Boolean
-        get() = bool("focusHoldsNotifs", true)
-        set(v) = putBool("focusHoldsNotifs", v)
 
     var scheduleEnabled: Boolean
         get() = bool("scheduleEnabled", false)
@@ -141,35 +170,21 @@ object Prefs {
         get() = sp.getLong("unlockUntil", 0L)
         set(v) = sp.edit().putLong("unlockUntil", v).apply()
 
-    /** Last time a distracting app was in use. The home timer is plain time since this, asleep or awake. */
-    var lastUse: Long
-        get() = sp.getLong("lastUse", 0L)
-        set(v) = sp.edit().putLong("lastUse", v).apply()
-
-    /** Last moment the phone was in use: updated when the screen turns off after an unlocked session. */
-    var lastPhoneUse: Long
-        get() = sp.getLong("lastPhoneUse", 0L)
-        set(v) = sp.edit().putLong("lastPhoneUse", v).apply()
-
-    /** Minutes untouched before the lock screen timer appears (default 15). 0 shows it always. */
-    var indicatorAfterMin: Int
-        get() = sp.getInt("indicatorAfterMin", 15)
-        set(v) = sp.edit().putInt("indicatorAfterMin", v.coerceIn(0, 24 * 60)).apply()
-
     /** Apps the user said no to when Away suggested adding them to the distracting list. */
     var suggestDismissed: Set<String>
         get() = getList("suggestDismissed").toSet()
         set(v) = putList("suggestDismissed", v)
 
-    /** Unlock pause: 0 off, 1 every unlock, 2 only during Focus hours, 3 only when the streak is an hour or more. */
-    var unlockPause: Int
-        get() = sp.getInt("unlockPause", 1)
-        set(v) = sp.edit().putInt("unlockPause", v.coerceIn(0, 3)).apply()
-
     /** Package to daily limit in minutes. Reaching it blocks the app until midnight. */
     var limits: Map<String, Int>
         get() = getMap("limits").mapValues { it.value.toIntOrNull() ?: 0 }.filterValues { it > 0 }
         set(v) = putMap("limits", v.mapValues { it.value.toString() })
+
+    /** Sets one app's daily limit, or removes it with null. Setting one turns Daily limits on. */
+    fun setLimit(pkg: String, minutes: Int?) {
+        limits = if (minutes == null) limits - pkg else limits + (pkg to minutes)
+        if (minutes != null) setOn(Feature.DAILY_LIMITS, true)
+    }
 
     /**
      * Key to the time (ms) until which matching notifications are not held. A key is a package
@@ -204,15 +219,9 @@ object Prefs {
         digestVersion.intValue++
     }
 
-    val installTime: Long get() = sp.getLong("install", System.currentTimeMillis())
-
     var blocked: Set<String>
         get() = HashSet(sp.getStringSet("blocked", DEFAULT_BLOCKED) ?: DEFAULT_BLOCKED)
         set(v) = sp.edit().putStringSet("blocked", HashSet(v)).apply()
-
-    var triageEnabled: Boolean
-        get() = bool("triageEnabled", false)
-        set(v) = putBool("triageEnabled", v)
 
     var apiKey: String
         get() = secure.getString("apiKey", "") ?: ""
@@ -288,7 +297,16 @@ object Prefs {
     /** Package to seconds of pause before launching. */
     var delays: Map<String, Int>
         get() = getMap("delays").mapValues { it.value.toIntOrNull() ?: 0 }
-        set(v) = putMap("delays", v.mapValues { it.value.toString() })
+        private set(v) = putMap("delays", v.mapValues { it.value.toString() })
+
+    /** Sets one app's launch delay; 0 removes it. Setting one turns Launch delay on. */
+    fun setDelay(pkg: String, secs: Int) {
+        delays = if (secs <= 0) delays - pkg else delays + (pkg to secs)
+        if (secs > 0) setOn(Feature.LAUNCH_DELAY, true)
+    }
+
+    /** The delay that applies right now: 0 when there is none or Launch delay is off. */
+    fun delayFor(pkg: String): Int = if (isOn(Feature.LAUNCH_DELAY)) delays[pkg] ?: 0 else 0
 
     /** Package launched by swiping left / right on home. Blank means camera / phone. */
     var swipeLeftApp: String
@@ -390,10 +408,10 @@ object Blocking {
         if (start <= end) minute in start until end else (minute >= start || minute < end)
 
     /** Focus is on and set to hide distracting apps. The unlock pause is checked separately. */
-    fun isActive(now: Long = System.currentTimeMillis()) = isFocusOn(now) && Prefs.focusBlocksApps
+    fun isActive(now: Long = System.currentTimeMillis()) = isFocusOn(now) && Prefs.isOn(Feature.BLOCK_APPS)
 
     /** Focus is on and set to hold notifications. Not affected by the unlock pause. */
-    fun isHoldActive(now: Long = System.currentTimeMillis()) = isFocusOn(now) && Prefs.focusHoldsNotifs
+    fun isHoldActive(now: Long = System.currentTimeMillis()) = isFocusOn(now) && Prefs.isOn(Feature.HOLD_ALERTS)
 
     fun isPaused(now: Long = System.currentTimeMillis()) = now < Prefs.unlockUntil
 
@@ -405,10 +423,5 @@ object Blocking {
         val h = ms / 3_600_000
         val m = (ms / 60_000) % 60
         return if (h > 0) "${h}h ${m}m" else "${m}m"
-    }
-
-    fun awayMillis(now: Long = System.currentTimeMillis()): Long {
-        val ref = maxOf(Prefs.lastUse, Prefs.installTime)
-        return (now - ref).coerceAtLeast(0)
     }
 }

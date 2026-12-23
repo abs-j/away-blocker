@@ -1,19 +1,17 @@
 package app.away
 
 /**
- * What the Focus switch and its two options show. The switch drives the options: turning Focus on
- * turns both on, off turns both off. Each option can then be changed alone, and Focus follows: it is
- * on while at least one option is, so it can never sit on doing nothing.
+ * The Focus switch and the two things it does. The choices are remembered separately from the switch, so
+ * turning Focus on again brings back exactly what you picked. Focus is never on while doing nothing.
  */
 data class FocusState(val on: Boolean, val hide: Boolean, val hold: Boolean) {
     companion object {
-        /** What the user sees for the stored values. Options only count while Focus is on. */
-        fun of(enabled: Boolean, blocks: Boolean, holds: Boolean) =
-            FocusState(enabled && (blocks || holds), enabled && blocks, enabled && holds)
+        fun of(enabled: Boolean, blocks: Boolean, holds: Boolean) = FocusState(enabled && (blocks || holds), blocks, holds)
     }
 
-    fun withMaster(v: Boolean) = FocusState(v, v, v)
+    /** With neither choice picked, turning Focus on picks both. */
+    fun withMaster(v: Boolean) = if (v && !hide && !hold) FocusState(true, true, true) else copy(on = v)
     fun withHide(v: Boolean) = copy(hide = v).settled()
     fun withHold(v: Boolean) = copy(hold = v).settled()
-    private fun settled() = copy(on = hide || hold)
+    private fun settled() = copy(on = on && (hide || hold))
 }

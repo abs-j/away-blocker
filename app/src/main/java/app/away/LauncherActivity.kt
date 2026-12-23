@@ -115,7 +115,7 @@ object Apps {
         // An app past its daily limit is blocked until midnight, so it also leaves home and search.
         // Only apps that have a limit are checked, so the usage lookup is skipped for the rest.
         val now = System.currentTimeMillis()
-        val limited = Prefs.limits.keys
+        val limited = if (Prefs.isOn(Feature.DAILY_LIMITS)) Prefs.limits.keys else emptySet()
         return filterVisible(all, Prefs.hidden, Prefs.blocked, blockNow) { it in limited && UsageTracker.overLimit(it, now) }
     }
 
@@ -282,26 +282,30 @@ fun LauncherRoot(resumeRev: Int) {
     val homeAlpha by animateFloatAsState(if (drawer) 0f else 1f, tween(200), label = "homeAlpha")
     val renames = remember(resumeRev, localRev) { Prefs.renames }
     val pinnedPkgs = remember(resumeRev, localRev) { Prefs.pinned }
-    val delays = remember(resumeRev, localRev) { Prefs.delays }
+    val delays = remember(resumeRev, localRev) { if (Prefs.isOn(Feature.LAUNCH_DELAY)) Prefs.delays else emptyMap() }
     val visible = remember(now / 5000, resumeRev, localRev, all) { Apps.visible(all) }
     val byPkg = remember(visible) { visible.associateBy { it.pkg } }
 
     val focus = Blocking.isActive(now) && !Blocking.isPaused(now)
 
-    var screenMs by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(resumeRev) {
-        while (true) {
-            screenMs = withContext(Dispatchers.Default) {
-                if (UsageTracker.hasAccess(ctx)) UsageTracker.today(ctx).values.sum() else null
+    // Today's screen time and the comment under it. Refreshed on every return to home and once a minute.
+    val showTime = remember(resumeRev) { Prefs.isOn(Feature.HOME_TIME) }
+    var usageAccess by remember { mutableStateOf(true) }
+    var day by remember { mutableStateOf<DaySummary?>(null) }
+    LaunchedEffect(resumeRev, all, showTime) {
+        while (showTime && all.isNotEmpty()) {
+            usageAccess = UsageTracker.hasAccess(ctx)
+            day = if (!usageAccess) null else withContext(Dispatchers.Default) {
+                DaySummary.of(UsageTracker.today(ctx), all.associate { it.pkg to (Prefs.renames[it.pkg] ?: it.label) }, Prefs.blocked)
             }
             delay(60_000)
         }
     }
 
     fun go(app: AppEntry) {
-        // The accessibility service shows the countdown (with time away) on every route into the app;
+        // The accessibility service shows the countdown on every route into the app;
         // this one only covers the case where the service is not running.
-        val d = if (BlockerService.instance != null) 0 else (Prefs.delays[app.pkg] ?: 0)
+        val d = if (BlockerService.instance != null) 0 else Prefs.delayFor(app.pkg)
         if (d > 0) pending = app to d else Apps.launch(ctx, app.pkg)
     }
 
@@ -325,7 +329,7 @@ fun LauncherRoot(resumeRev: Int) {
                             Toast.makeText(ctx, "Enable the Away accessibility service to lock", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); openAway(0) },
+                    onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); openAway(TAB_TODAY) },
                 )
             }
             .pointerInput(Unit) {
@@ -381,11 +385,22 @@ fun LauncherRoot(resumeRev: Int) {
                 Modifier.staggerIn(0), fontSize = 68.sp, fontWeight = FontWeight.ExtraLight,
             )
             Text(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(now)), Modifier.staggerIn(1), color = Dim, fontSize = 16.sp)
-            // Screen time today (needs Usage access); tap to open the Usage tab. Away time lives on the launch delay.
-            screenMs?.let { ms ->
+            // Tap either line to open the Today tab.
+            val summary = day
+            if (showTime && summary != null) {
+                Column(
+                    Modifier.padding(top = 14.dp).staggerIn(2)
+                        .combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(TAB_TODAY) }),
+                ) {
+                    Text(Blocking.formatDuration(summary.total) + " today", fontSize = 24.sp, fontWeight = FontWeight.Light)
+                    Nudge.now(summary, now)?.let { Text(it, Modifier.padding(top = 2.dp, bottom = 6.dp), color = Dim, fontSize = 16.sp) }
+                }
+            } else if (showTime && !usageAccess) {
                 Text(
-                    Blocking.formatDuration(ms) + " today",
-                    Modifier.padding(top = 4.dp).staggerIn(2).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(1) }),
+                    "allow usage access to see screen time",
+                    Modifier.padding(top = 4.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = {
+                        safeStart(ctx, Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    }),
                     color = Dim, fontSize = 16.sp,
                 )
             }
@@ -394,22 +409,22 @@ fun LauncherRoot(resumeRev: Int) {
             if (held > 0) {
                 Text(
                     "$held notification${if (held == 1) "" else "s"} held",
-                    Modifier.padding(top = 4.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(2) }),
+                    Modifier.padding(top = 4.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(TAB_DIGEST) }),
                     color = Dim, fontSize = 16.sp,
                 )
             }
             if (focus) {
                 Text(
                     "focus on · unlock",
-                    Modifier.padding(top = 4.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(0) }),
+                    Modifier.padding(top = 4.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(TAB_FOCUS) }),
                     color = Dim, fontSize = 16.sp,
                 )
             }
-            // The blocker service tracks app use; without it the timer above is frozen.
+            // Blocking, delays and the pause all need the service.
             // Android sometimes fails to restart it after an update even though it is enabled.
             if (BlockerService.instance == null) {
                 Text(
-                    "timer paused · Away service not running · fix",
+                    "Away service not running · fix",
                     Modifier.padding(top = 4.dp).combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = {
                         safeStart(ctx, Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     }),
@@ -502,7 +517,7 @@ fun LauncherRoot(resumeRev: Int) {
                         MenuItem("Rename") { renaming = app; menuApp = null }
                         MenuItem("Launch delay: ${DelayRules.label(delaySecs)}") {
                             val next = DelayRules.next(delaySecs)
-                            Prefs.delays = Prefs.delays.toMutableMap().also { if (next == 0) it.remove(app.pkg) else it[app.pkg] = next }
+                            Prefs.setDelay(app.pkg, next)
                             menuApp = null; localRev++
                         }
                         MenuItem("Swipe left opens this") { Prefs.swipeLeftApp = app.pkg; menuApp = null }

@@ -240,7 +240,7 @@ class TriageListener : NotificationListenerService() {
     ) {
         val verdict = decide(pkg, app, title, text, category)
         Prefs.addDigest(DigestItem(app, title, text, System.currentTimeMillis(), verdict.urgent, verdict.reason, pkg))
-        if (verdict.urgent && fresh && holding) breakThrough(key, verdict.reason)
+        if (verdict.urgent && fresh && holding && Prefs.isOn(Feature.URGENT_ALERTS)) breakThrough(key, verdict.reason)
     }
 
     /**
@@ -272,7 +272,9 @@ class TriageListener : NotificationListenerService() {
         TriageRules.local(title, text, category, vips)?.let { return it }
         val key = Prefs.apiKey
         // Without AI (or for private apps), the default is not urgent.
-        if (!Prefs.triageEnabled || key.isBlank() || pkg in Prefs.privateSet()) {
+        // Nothing can come through with urgent alerts off, so the AI is not asked either.
+        val useAi = Prefs.isOn(Feature.URGENT_ALERTS) && Prefs.isOn(Feature.AI_TRIAGE)
+        if (!useAi || key.isBlank() || pkg in Prefs.privateSet()) {
             return Verdict(false, "not urgent (on-device rules)")
         }
         val v = Haiku.classify(app, title, text, vips, key)

@@ -2,19 +2,21 @@
 
 Spend less time on your phone, without missing what matters.
 
-Away is an Android app that blocks the apps that pull you in, holds notifications while you focus, and gives you a calm, text-only home screen that counts your time away. Everything runs on your phone.
+Away is an Android app that blocks the apps that pull you in, holds notifications while you focus, and gives you a calm, text-only home screen that shows your screen time and has something to say about it. Everything runs on your phone.
 
 ## Features
 
-- **Focus.** One switch, an optional daily schedule, and two choices: hide and block your distracting apps, and hold notifications. Need an app? Wait 30 seconds and it unlocks for 10 minutes.
+- **Focus.** One switch and an optional daily schedule. Block your distracting apps, hold notifications, or both.
+- **Switch anything on or off.** Every feature has its own switch on one tab, and remembers it. Need an app? Wait 30 seconds and it unlocks for 10 minutes.
 - **Quiet notifications.** During Focus, notifications wait in a digest and come back when Focus ends, even if your phone restarts. Urgent ones still come through: verification codes, people you mark as VIPs, calls to call back, emergencies, travel changes and security alerts.
 - **Optional AI triage.** Add your own Anthropic or OpenRouter key to judge everything the rules do not catch.
-- **A calm home screen.** Time since you last opened a distracting app, with a little encouragement, a few pinned apps as text, and instant search. Distracting apps disappear during Focus.
-- **Lock screen timer.** How long since you last used your phone, shown only once it has sat untouched for a time you choose (default 1 hour).
-- **Unlock pause.** A calm 5 second pause after you unlock, showing your streak, so you can decide whether you really want to go in. Off, every unlock, Focus hours only, or only when you have a streak.
+- **A calm home screen.** Today's screen time, a roast or some encouragement, a few pinned apps as text, and instant search. Distracting apps disappear during Focus.
+- **Lock screen total.** Today's screen time while the phone is locked. App names are never shown there.
+- **Unlock pause.** A calm 5 second pause after you unlock, so you can decide whether you really want to go in. Every unlock, or only in Focus.
+- **Launch delay.** A short wait before the apps you choose, showing how long you have already spent in them today.
 - **Screen time.** Per-app time today, a 7-day chart, and daily limits that block an app until midnight. Phone, Messages, Maps and Settings are never limited. Away suggests adding apps you use a lot to your distracting list.
 - **Let a chat through.** From the digest, let one chat (or a whole app) through Focus for 30 minutes, an hour, four hours or always.
-- **Weekly stats.** Distracting-app opens per day, blocked attempts, your longest stretch away and how often you pick up your phone.
+- **Weekly stats.** Distracting-app opens per day, blocked attempts and pickups.
 
 ## Install
 
@@ -28,11 +30,11 @@ Because Away is installed from a download, Android hides its Accessibility switc
 
 | Permission | Why |
 |---|---|
-| Accessibility | See which app is in front, to block your chosen apps during Focus, count time away and lock the screen on double tap. It never reads your messages, typing or screen content. |
+| Accessibility | See which app is in front, to block your chosen apps during Focus, show pauses and lock the screen on double tap. It never reads your messages, typing or screen content. |
 | Notification access (optional) | Hold notifications during Focus and bring them back afterwards. |
-| Usage access (optional) | Read how long each app was on screen, for the Usage tab and daily limits. Stays on your phone. |
-| Notifications | The lock screen timer and urgent alerts. |
-| Battery unrestricted (optional) | Keeps blocking and timers running. |
+| Usage access (optional) | Read how long each app was on screen, for screen time, comments and daily limits. Stays on your phone. |
+| Notifications | The lock screen total and urgent alerts. |
+| Battery unrestricted (optional) | Keeps blocking running. |
 | Home app (optional) | Use Away's home screen. |
 | Internet | Only used if you add your own AI key. |
 

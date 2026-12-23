@@ -2,39 +2,28 @@ package app.away
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FocusModelTest {
-    private val off = FocusState.of(false, true, true)
-
-    @Test fun storedOptionsDoNotShowWhileFocusIsOff() {
-        assertEquals(FocusState(false, false, false), off)
+    @Test fun turningFocusOffAndOnKeepsYourChoices() {
+        val mine = FocusState(on = true, hide = true, hold = false)
+        assertEquals(mine, mine.withMaster(false).withMaster(true))
     }
 
-    @Test fun masterOnTurnsBothOptionsOn() {
-        assertEquals(FocusState(true, true, true), off.withMaster(true))
+    @Test fun turningOnWithNothingPickedPicksBoth() {
+        assertEquals(FocusState(true, true, true), FocusState(false, false, false).withMaster(true))
     }
 
-    @Test fun masterOffTurnsBothOptionsOff() {
-        assertEquals(FocusState(false, false, false), FocusState(true, true, false).withMaster(false))
+    @Test fun choosingWhileOffDoesNotStartFocus() {
+        assertEquals(FocusState(false, true, false), FocusState(false, false, false).withHide(true))
     }
 
-    @Test fun optionFromOffTurnsFocusOnWithOnlyThatOption() {
-        assertEquals(FocusState(true, true, false), off.withHide(true))
-        assertEquals(FocusState(true, false, true), off.withHold(true))
+    @Test fun turningOneChoiceOffKeepsFocusOn() {
+        assertEquals(FocusState(true, false, true), FocusState(true, true, true).withHide(false))
     }
 
-    @Test fun turningOneOptionOffKeepsFocusOn() {
-        val s = FocusState(true, true, true).withHide(false)
-        assertTrue(s.on); assertFalse(s.hide); assertTrue(s.hold)
-    }
-
-    @Test fun turningLastOptionOffTurnsFocusOff() {
-        assertEquals(FocusState(false, false, false), FocusState(true, true, false).withHide(false))
-    }
-
-    @Test fun enabledWithNoOptionsIsShownOff() {
-        assertFalse(FocusState.of(true, false, false).on)
+    @Test fun turningTheLastChoiceOffTurnsFocusOff() {
+        assertFalse(FocusState(true, true, false).withHide(false).on)
+        assertFalse(FocusState.of(enabled = true, blocks = false, holds = false).on)
     }
 }

@@ -40,7 +40,7 @@ import android.media.AudioManager
 
 /**
  * Detects blocked apps opening, covers the screen, sends the user Home and kills the app's
- * background process. Also hosts the lock screen notification (time since you last used the phone).
+ * background process. Also hosts the lock screen notification (today's screen time).
  */
 class BlockerService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -62,12 +62,10 @@ class BlockerService : AccessibilityService() {
                     // Already open when blocking started or a pause ended.
                     block(pkg, now)
                 } else if (pkg == delayPkg) {
-                    // Countdown still running: the app has not been opened yet, so nothing resets.
-                } else {
+                    // Countdown still running: the app has not been opened yet.
+                } else if (passUntil.containsKey(pkg)) {
                     // Keep the grace window rolling while you stay in an app you already cleared.
-                    if (passUntil.containsKey(pkg)) passUntil[pkg] = now + DelayRules.GRACE_MS
-                    // Still using a distracting app: keep the home timer at 0 until you leave it.
-                    if (pkg in Prefs.blocked) Prefs.lastUse = now
+                    passUntil[pkg] = now + DelayRules.GRACE_MS
                 }
             }
             syncPhoneState()
@@ -78,7 +76,9 @@ class BlockerService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         registerScreenReceiver()
-        wm =getSystemService(WINDOW_SERVICE) as WindowManager
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        // App names, needed to add up screen time. Loading them is slow, so not on the main thread.
+        if (Apps.cache.isEmpty()) Thread { Apps.cache = Apps.loadAll(applicationContext) }.start()
         ensureShield()
         refreshLabels()
         handler.post(tick)
@@ -140,25 +140,24 @@ class BlockerService : AccessibilityService() {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == "com.android.systemui" || IME_HINTS.any { pkg.contains(it, ignoreCase = true) }) return
         // Away's own overlay windows (shield) also fire window events; only real Away
-        // screens count, otherwise the foreground flips to Away and resets the use timer.
+        // screens count, otherwise the foreground flips to Away.
         if (pkg == packageName && event.className?.startsWith("app.away.") != true) return
         val prev = currentPkg
         currentPkg = pkg
+        // Any other window ends a pending countdown. Checked before Away's own windows are skipped, because
+        // Away can be the home screen you just went back to.
+        if (delayView != null && pkg != delayPkg) cancelDelay()
         if (pkg == packageName) return
         val now = System.currentTimeMillis()
-        // Any other window (Home, another app) ends a pending countdown.
-        if (delayView != null && pkg != delayPkg) cancelDelay()
         if (Blocking.shouldBlock(pkg, now)) {
             block(pkg, now)
         } else if (pkg != prev && pkg != delayPkg &&
-            DelayRules.applies(Prefs.delays[pkg] ?: 0, false, passUntil[pkg] ?: 0L, now)
+            DelayRules.applies(Prefs.delayFor(pkg), false, passUntil[pkg] ?: 0L, now)
         ) {
-            showDelay(pkg, Prefs.delays[pkg] ?: 0, now)
-        } else if (pkg in Prefs.blocked && pkg != delayPkg) {
-            // Opening a distracting app that is not being blocked (Focus off, paused or apps not
-            // hidden) resets the home timer straight away. Blocked attempts never get here.
-            if (pkg != prev) Stats.recordOpen(now, now - maxOf(Prefs.lastUse, Prefs.installTime))
-            Prefs.lastUse = now
+            showDelay(pkg, Prefs.delayFor(pkg), now)
+        } else if (pkg in Prefs.blocked && pkg != prev && pkg != delayPkg) {
+            // A distracting app opened without being blocked. Blocked attempts never get here.
+            Stats.recordOpen(now)
         }
     }
 
@@ -387,14 +386,13 @@ class BlockerService : AccessibilityService() {
 
     /**
      * Works out whether the phone is in use by checking the keyguard directly (face and fingerprint
-     * unlock do not always send USER_PRESENT), records the moment you put it down, and refreshes the
+     * unlock do not always send USER_PRESENT), counts pickups, and refreshes the
      * lock screen notification. Called from the screen broadcasts and every tick while awake.
      */
     private fun syncPhoneState() {
         val interactive = getSystemService(PowerManager::class.java).isInteractive
         val inUse = interactive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         if (unlocked && !inUse) {
-            Prefs.lastPhoneUse = System.currentTimeMillis()
             unlocked = false
             hidePause()
             cancelDelay()
@@ -402,7 +400,7 @@ class BlockerService : AccessibilityService() {
             unlocked = true
             val now = System.currentTimeMillis()
             if (synced) {
-                Stats.recordPickup(now, now - (Prefs.lastPhoneUse.takeIf { it > 0 } ?: Prefs.installTime))
+                Stats.recordPickup(now)
                 maybeShowUnlockPause(now)
             }
         }
@@ -410,7 +408,7 @@ class BlockerService : AccessibilityService() {
         postIndicatorNotification()
     }
 
-    // --- Launch delay: a countdown over the app before it opens, with the time away as the hero. ---
+    // --- Launch delay: a countdown over the app before it opens, showing how much you have used it today. ---
 
     private var delayView: View? = null
     private var delayPkg: String? = null
@@ -441,8 +439,8 @@ class BlockerService : AccessibilityService() {
             text = t; textSize = sp; setTextColor(c); gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         }
-        val distracting = pkg in Prefs.blocked
         val name = appLabel(pkg)
+        val used = if (UsageTracker.hasAccess(this)) UsageTracker.todayCached(now)[pkg] ?: 0L else 0L
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -454,10 +452,10 @@ class BlockerService : AccessibilityService() {
             alpha = 0f
             isClickable = true // swallow taps so the app underneath cannot be touched
         }
-        root.addView(label(Blocking.formatDuration(Blocking.awayMillis(now)) + " away", 44f, ink).apply {
+        root.addView(label(if (used >= 60_000L) Blocking.formatDuration(used) + " today" else name, 44f, ink).apply {
             typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
         })
-        root.addView(label(if (distracting) "Opening $name resets it" else "Opening $name", 16f, soft).apply {
+        root.addView(label(if (used >= 60_000L) "on $name. Open it again?" else "Do you need this right now?", 16f, soft).apply {
             setPadding(0, 12, 0, 48)
         })
         root.addView(label("", 72f, ink).apply { tag = "count"; typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL) })
@@ -491,16 +489,13 @@ class BlockerService : AccessibilityService() {
         handler.postDelayed(delayFailsafe, secs * 1000L + 60_000L)
     }
 
-    /** Countdown finished: the app is now really being opened, so the away timer resets for a distracting app. */
+    /** Countdown finished: the app is now really being opened. */
     private fun continueDelay() {
         val pkg = delayPkg
         val now = System.currentTimeMillis()
         if (pkg != null) {
             passUntil[pkg] = now + DelayRules.GRACE_MS
-            if (pkg in Prefs.blocked) {
-                Stats.recordOpen(now, now - maxOf(Prefs.lastUse, Prefs.installTime))
-                Prefs.lastUse = now
-            }
+            if (pkg in Prefs.blocked) Stats.recordOpen(now)
         }
         hideDelay()
     }
@@ -570,13 +565,8 @@ class BlockerService : AccessibilityService() {
 
     private fun maybeShowUnlockPause(now: Long) {
         if (pauseView != null || inCall()) return
-        val show = when (Prefs.unlockPause) {
-            1 -> true
-            2 -> Blocking.isFocusOn(now)
-            3 -> Blocking.awayMillis(now) >= 60 * 60_000L
-            else -> false
-        }
-        if (show) showPause(now)
+        if (!Prefs.isOn(Feature.UNLOCK_PAUSE)) return
+        if (!Prefs.pauseFocusOnly || Blocking.isFocusOn(now)) showPause(now)
     }
 
     private fun showPause(now: Long) {
@@ -604,7 +594,8 @@ class BlockerService : AccessibilityService() {
             setPadding(64, 64, 64, 64)
             alpha = 0f
         }
-        root.addView(label("${Blocking.formatDuration(Blocking.awayMillis(now))} since a distracting app", 15f, soft))
+        val day = DaySummary.cached(this, now)
+        if (day != null) root.addView(label("${Blocking.formatDuration(day.total)} on your phone today", 15f, soft))
         // The digit sits on a slow breathing glow.
         val glow = View(this).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x00000000)).apply {
@@ -623,7 +614,7 @@ class BlockerService : AccessibilityService() {
             addView(digit, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         root.addView(box, LinearLayout.LayoutParams(600, 600))
-        root.addView(label(prompts.random(), 18f, 0xFFD5DEE9.toInt()).apply { setPadding(0, 8, 0, 72) })
+        root.addView(label(day?.let { Nudge.now(it, now) } ?: prompts.random(), 18f, 0xFFD5DEE9.toInt()).apply { setPadding(0, 8, 0, 72) })
         root.addView(Button(this).apply {
             text = "Lock phone"; isAllCaps = false; setTextColor(ink)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -683,31 +674,31 @@ class BlockerService : AccessibilityService() {
     }
 
     /**
-     * Lock screen notification, in whole minutes since you last used the phone. A system chronometer
-     * counts seconds, so this is plain text instead, refreshed whenever the screen wakes and each
-     * minute while it stays on. Not shown while the phone is in use or before the chosen untouched time (default 15 minutes).
+     * Lock screen notification with today's screen time, refreshed whenever the screen wakes. Only up while the
+     * phone is locked. Anyone can read a lock screen, so the comment never names an app.
      */
     private fun postIndicatorNotification() {
         val nm = getSystemService(NotificationManager::class.java)
-        val since = Prefs.lastPhoneUse.takeIf { it > 0 } ?: Prefs.installTime
-        val untouched = (System.currentTimeMillis() - since).coerceAtLeast(0)
-        // Hidden while the phone is in use and until it has sat untouched for the chosen time.
-        if (unlocked || untouched < Prefs.indicatorAfterMin * 60_000L) {
+        val now = System.currentTimeMillis()
+        val day = if (unlocked || !Prefs.isOn(Feature.LOCK_TIME)) null else DaySummary.cached(this, now)
+        if (day == null) {
             // Also clears one left by an earlier run of the service.
             if (!indicatorHidden) { nm.cancel(1); indicatorHidden = true; shownText = "" }
             return
         }
         indicatorHidden = false
-        val title = "Untouched for " + Blocking.formatDuration(untouched)
-        if (title == shownText) return
-        shownText = title
+        val title = Blocking.formatDuration(day.total) + " of screen time today"
+        val comment = Nudge.now(day, now, named = false)
+        if (title + comment == shownText) return
+        shownText = title + comment
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val b = Notification.Builder(this, AwayApp.CH_INDICATOR)
             .setSmallIcon(R.drawable.ic_stat_away)
             .setContentTitle(title)
-            .setContentText("Since you last used your phone")
+            .setContentText(comment)
+            .setStyle(Notification.BigTextStyle().bigText(comment))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)

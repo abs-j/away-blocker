@@ -274,31 +274,3 @@ fun GlassNav(pager: PagerState, items: List<NavItem>, onSelect: (Int) -> Unit) {
         }
     }
 }
-
-/** A glowing progress ring: the sweep fills toward the next milestone and breathes softly. */
-@Composable
-fun StreakRing(progress: Float, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
-    val p by animateFloatAsState(progress.coerceIn(0f, 1f), tween(1600, easing = FastOutSlowInEasing), label = "ring")
-    val pulse by rememberLoop(0.55f, 1f, 2400)
-    Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 12.dp.toPx()
-            val inset = stroke * 1.8f
-            val box = Size(size.width - inset * 2, size.height - inset * 2)
-            val tl = Offset(inset, inset)
-            drawCircle(
-                Brush.radialGradient(listOf(Glow.Violet.copy(alpha = 0.20f * pulse), Color.Transparent), radius = size.minDimension / 2),
-            )
-            drawArc(Color.White.copy(alpha = 0.07f), 0f, 360f, false, tl, box, style = Stroke(stroke))
-            val sweep = 360f * p
-            if (sweep > 0.5f) {
-                val brush = Brush.sweepGradient(listOf(Glow.Indigo, Glow.Violet, Glow.Mint, Glow.Indigo), center = center)
-                rotate(-90f) {
-                    drawArc(brush, 0f, sweep, false, tl, box, alpha = 0.28f * pulse, style = Stroke(stroke * 2.4f, cap = StrokeCap.Round))
-                    drawArc(brush, 0f, sweep, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
-                }
-            }
-        }
-        content()
-    }
-}

@@ -10,7 +10,7 @@ class AwayApp : Application() {
         Prefs.init(this)
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CH_INDICATOR, "Time away", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CH_INDICATOR, "Screen time", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setSound(null, null)
                 enableVibration(false)
             }

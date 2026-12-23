@@ -75,7 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private const val STEPS = 7
+private const val STEPS = 8
 
 /**
  * First-run setup for people installing Away from a download. It explains each permission before
@@ -89,6 +89,7 @@ fun Onboarding(onDone: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
     var a11y by remember { mutableStateOf(a11yEnabled(ctx)) }
     var listener by remember { mutableStateOf(listenerEnabled(ctx)) }
+    var usage by remember { mutableStateOf(UsageTracker.hasAccess(ctx)) }
     var home by remember { mutableStateOf(isDefaultHome(ctx)) }
     var battery by remember { mutableStateOf(batteryUnrestricted(ctx)) }
     var notifAllowed by remember { mutableStateOf(notificationsAllowed(ctx)) }
@@ -98,7 +99,7 @@ fun Onboarding(onDone: () -> Unit) {
     // Status refreshes while you are away in Settings and come back.
     LaunchedEffect(Unit) {
         while (true) {
-            a11y = a11yEnabled(ctx); listener = listenerEnabled(ctx); home = isDefaultHome(ctx)
+            a11y = a11yEnabled(ctx); listener = listenerEnabled(ctx); usage = UsageTracker.hasAccess(ctx); home = isDefaultHome(ctx)
             battery = batteryUnrestricted(ctx); notifAllowed = notificationsAllowed(ctx)
             delay(1000)
         }
@@ -106,7 +107,12 @@ fun Onboarding(onDone: () -> Unit) {
     BackHandler(enabled = step > 0) { step-- }
 
     fun next() { if (step < STEPS - 1) step++ else {
-        if (startFocus) { Prefs.enabled = true; TriageListener.syncNow() }
+        if (startFocus) {
+            val f = FocusState.of(false, Prefs.isOn(Feature.BLOCK_APPS), Prefs.isOn(Feature.HOLD_ALERTS)).withMaster(true)
+            Prefs.setOn(Feature.BLOCK_APPS, f.hide); Prefs.setOn(Feature.HOLD_ALERTS, f.hold)
+            Prefs.enabled = true
+            TriageListener.syncNow()
+        }
         onDone()
     } }
 
@@ -142,13 +148,13 @@ fun Onboarding(onDone: () -> Unit) {
                 1 -> PickApps()
                 2 -> Step(
                     "Let Away see which app opens",
-                    "This is what lets Focus block apps and count your time away.",
+                    "This is what lets Focus block apps, and shows a pause before the ones you choose.",
                 ) {
                     Disclosure(
                         does = listOf(
                             "Sees which app is in front",
                             "Blocks the apps you chose, only during Focus",
-                            "Counts how long you stay away from them",
+                            "Shows a short pause when you unlock or open one",
                             "Locks the screen when you double tap home",
                         ),
                         never = listOf(
@@ -176,6 +182,16 @@ fun Onboarding(onDone: () -> Unit) {
                     }
                 }
                 3 -> Step(
+                    "See your screen time",
+                    "Away shows today's total on your home screen, and tells you when it is getting silly. It also powers daily limits.",
+                ) {
+                    StatusRow("Usage access", usage)
+                    Spacer(Modifier.height(12.dp))
+                    if (!usage) Button(onClick = { safeStart(ctx, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Allow usage access") }
+                    Spacer(Modifier.height(12.dp))
+                    Text("It stays on your phone.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                4 -> Step(
                     "Hold notifications",
                     "Optional. During Focus, notifications wait in a digest and come back when Focus ends. Urgent ones, like verification codes, still come through.",
                 ) {
@@ -194,9 +210,9 @@ fun Onboarding(onDone: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
-                4 -> Step(
+                5 -> Step(
                     "A calmer home screen",
-                    "Optional. Away can replace your home screen with a quiet one: your time away, a few apps as text, and search when you need anything else. Distracting apps disappear during Focus.",
+                    "Optional. Away can replace your home screen with a quiet one: your screen time today, a few apps as text, and search when you need anything else. Distracting apps disappear during Focus.",
                 ) {
                     StatusRow("Away is your home app", home)
                     Spacer(Modifier.height(12.dp))
@@ -207,9 +223,9 @@ fun Onboarding(onDone: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
                     )
                 }
-                5 -> Step(
+                6 -> Step(
                     "Keep Away running",
-                    "Phones stop background apps to save battery. Let Away run so blocking and the timers keep working.",
+                    "Phones stop background apps to save battery. Let Away run so blocking keeps working.",
                 ) {
                     StatusRow("Battery unrestricted", battery)
                     Spacer(Modifier.height(12.dp))
@@ -223,7 +239,8 @@ fun Onboarding(onDone: () -> Unit) {
                     )
                 }
                 else -> Step("You're set", "Here is what is ready. You can change anything later in Away's settings.") {
-                    StatusRow("Blocking and timers", a11y)
+                    StatusRow("Blocking and pauses", a11y)
+                    StatusRow("Screen time", usage)
                     StatusRow("Notification hold", listener)
                     StatusRow("Home screen", home)
                     StatusRow("Runs in the background", battery)
@@ -245,7 +262,7 @@ fun Onboarding(onDone: () -> Unit) {
 
         // Bottom actions.
         Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step in 3..5) TextButton(onClick = { next() }) { Text("Skip") }
+            if (step in 3..6) TextButton(onClick = { next() }) { Text("Skip") }
             Spacer(Modifier.weight(1f))
             Button(onClick = { next() }, modifier = Modifier.height(52.dp)) {
                 Text(
@@ -284,7 +301,7 @@ private fun Welcome() {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Feature("Focus", "Hides and blocks the apps that pull you in")
             Feature("Quiet notifications", "They wait for you. Urgent ones still come through")
-            Feature("A calm home screen", "Counts your time away and keeps you on track")
+            Feature("A calm home screen", "Shows your screen time, and has opinions about it")
         }
     }
 }

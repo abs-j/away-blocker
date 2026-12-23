@@ -62,12 +62,12 @@ object UsageTracker {
 
     fun today(ctx: Context, now: Long = System.currentTimeMillis()) = usage(ctx, dayStart(now), now)
 
-    /** Total screen time for each of the last [n] days, oldest first. */
-    fun dailyTotals(ctx: Context, n: Int, now: Long = System.currentTimeMillis()): List<Long> =
+    /** Total time in [apps] for each of the last [n] days, oldest first. */
+    fun dailyTotals(ctx: Context, n: Int, apps: Set<String>, now: Long = System.currentTimeMillis()): List<Long> =
         (n - 1 downTo 0).map { ago ->
             val from = dayStart(now, ago)
             val to = if (ago == 0) now else dayStart(now, ago - 1)
-            usage(ctx, from, to).values.sum()
+            usage(ctx, from, to).filterKeys { it in apps }.values.sum()
         }
 
     // Cached for limit checks, which run every few seconds.
@@ -131,7 +131,7 @@ object UsageTracker {
 
     /** True when [pkg] has a daily limit and today's use has reached it. */
     fun overLimit(pkg: String, now: Long = System.currentTimeMillis()): Boolean {
-        if (isNeverBlock(pkg)) return false
+        if (!Prefs.isOn(Feature.DAILY_LIMITS) || isNeverBlock(pkg)) return false
         val limit = Prefs.limits[pkg] ?: return false
         return (todayCached(now)[pkg] ?: 0L) >= limit * 60_000L
     }
