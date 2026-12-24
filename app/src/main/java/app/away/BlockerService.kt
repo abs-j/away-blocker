@@ -49,6 +49,7 @@ class BlockerService : AccessibilityService() {
     private var currentPkg: String? = null
     private var lastBlockAt = 0L
     private var quitting = false
+    private var quitPkg: String? = null
     private val hideRunnable = Runnable { hideShield(); quitting = false }
 
     private val tick = object : Runnable {
@@ -85,39 +86,42 @@ class BlockerService : AccessibilityService() {
     }
 
     @Volatile private var blockedLabels: Set<String> = emptySet()
-    private var labelsFor: Set<String> = emptySet()
+    /** Label to package, for apps with a launch delay. */
+    @Volatile private var delayedLabels: Map<String, String> = emptyMap()
+    private var labelsFor: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
 
     private fun refreshLabels() {
-        val b = Prefs.blocked
-        if (b == labelsFor) return
-        labelsFor = b
-        blockedLabels = b.mapNotNull { pkg ->
-            runCatching {
-                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString().lowercase()
-            }.getOrNull()
-        }.toSet()
+        val want = Prefs.blocked to (if (Prefs.isOn(Feature.LAUNCH_DELAY)) Prefs.delays.keys else emptySet())
+        if (want == labelsFor) return
+        labelsFor = want
+        blockedLabels = want.first.map { appLabel(it).lowercase() }.toSet()
+        delayedLabels = want.second.associateBy { appLabel(it).lowercase() }
     }
 
     private val preemptHide = Runnable { if (!quitting) hideShield() }
 
     /**
-     * Tapping a blocked app's icon in the launcher or Recents: cover the screen before the app even starts,
-     * so the user never sees the launcher between the tap and the block.
+     * Tapping a blocked or delayed app's icon in the launcher or Recents: cover the screen before the app even
+     * starts, so it is never seen between the tap and the block or countdown.
      */
     private fun preempt(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName || quitting) return
         val now = System.currentTimeMillis()
-        if (!Blocking.isActive(now) || Blocking.isPaused(now)) return
+        val blocking = Blocking.isActive(now) && !Blocking.isPaused(now)
+        val delayed = delayedLabels
+        if (!blocking && delayed.isEmpty()) return
         if (!pkg.contains("launcher", ignoreCase = true) && pkg != homePackageCached(now)) return
         // Cheap checks only (no binder calls): the label cache is refreshed off the hot path.
         val tapped = listOfNotNull(event.contentDescription, *event.text.toTypedArray())
             .map { it.toString().trim().lowercase() }.filter { it.isNotEmpty() }
         if (tapped.isEmpty()) return
-        val labels = blockedLabels
-        val hit = tapped.any { t -> t in labels || labels.any { t.startsWith("$it,") } }
-        if (!hit) return
-        showShield()
+        fun hit(label: String) = tapped.any { it == label || it.startsWith("$label,") }
+        when {
+            blocking && blockedLabels.any(::hit) -> showShield()
+            delayed.any { (label, app) -> hit(label) && now >= (passUntil[app] ?: 0L) } -> showShield("")
+            else -> return
+        }
         handler.removeCallbacks(preemptHide)
         handler.postDelayed(preemptHide, 3000) // if no block follows (launch failed), drop it
     }
@@ -144,17 +148,28 @@ class BlockerService : AccessibilityService() {
         if (pkg == packageName && event.className?.startsWith("app.away.") != true) return
         val prev = currentPkg
         currentPkg = pkg
+        val now = System.currentTimeMillis()
         // Any other window ends a pending countdown. Checked before Away's own windows are skipped, because
         // Away can be the home screen you just went back to.
-        if (delayView != null && pkg != delayPkg) cancelDelay()
+        if (delayView != null) {
+            if (pkg != delayPkg) {
+                leaveDelay(toHome = if (pkg == packageName) event.className?.endsWith("LauncherActivity") == true
+                    else pkg.contains("launcher", ignoreCase = true) || pkg == homePackageCached(now))
+            } else if (delayLeft <= 0) {
+                hideDelay() // started after a countdown on the home screen, and now showing
+            } else {
+                delayOpened = true
+            }
+        }
         if (pkg == packageName) return
-        val now = System.currentTimeMillis()
+        // Being closed right now; its window can still report in on the way out.
+        if (quitting && pkg == quitPkg) { currentPkg = null; return }
         if (Blocking.shouldBlock(pkg, now)) {
             block(pkg, now)
         } else if (pkg != prev && pkg != delayPkg &&
             DelayRules.applies(Prefs.delayFor(pkg), false, passUntil[pkg] ?: 0L, now)
         ) {
-            showDelay(pkg, Prefs.delayFor(pkg), now)
+            showDelay(pkg, Prefs.delayFor(pkg), now, opened = true)
         } else if (pkg in Prefs.blocked && pkg != prev && pkg != delayPkg) {
             // A distracting app opened without being blocked. Blocked attempts never get here.
             Stats.recordOpen(now)
@@ -204,6 +219,7 @@ class BlockerService : AccessibilityService() {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
         }.getOrNull() ?: return
         quitting = true
+        quitPkg = pkg
         handler.removeCallbacks(hideRunnable)
         handler.postDelayed(hideRunnable, 5000) // hard fallback so the shield can never stick
         handler.postDelayed({
@@ -332,9 +348,9 @@ class BlockerService : AccessibilityService() {
         runCatching { wm.addView(v, p); shield = v }
     }
 
-    private fun showShield() {
+    private fun showShield(text: String = "Blocked") {
         ensureShield()
-        shield?.visibility = View.VISIBLE
+        shield?.let { (it as TextView).text = text; it.visibility = View.VISIBLE }
     }
 
     private fun hideShield() {
@@ -395,10 +411,14 @@ class BlockerService : AccessibilityService() {
         if (unlocked && !inUse) {
             unlocked = false
             hidePause()
-            cancelDelay()
+            if (delayOpened) closeOnUnlock = delayPkg
+            hideDelay()
         } else if (!unlocked && inUse) {
             unlocked = true
             val now = System.currentTimeMillis()
+            // Locked during a countdown: the app is still underneath, so close it now.
+            closeOnUnlock?.let { closeApp(it) }
+            closeOnUnlock = null
             if (synced) {
                 Stats.recordPickup(now)
                 maybeShowUnlockPause(now)
@@ -413,6 +433,9 @@ class BlockerService : AccessibilityService() {
     private var delayView: View? = null
     private var delayPkg: String? = null
     private var delayLeft = 0
+    /** True when the app is already running under the countdown, false when it has not been started yet. */
+    private var delayOpened = false
+    private var closeOnUnlock: String? = null
     /** App to the time (ms) before which it opens without a countdown, after you continue. */
     private val passUntil = HashMap<String, Long>()
 
@@ -425,14 +448,32 @@ class BlockerService : AccessibilityService() {
             handler.postDelayed(this, 1000)
         }
     }
-    private val delayFailsafe = Runnable { cancelDelay() }
+    private val delayFailsafe = Runnable { hideDelay() }
+
+    /**
+     * Counts down on Away's home screen before the app is started, so the app is never seen or running if you
+     * change your mind. False if no countdown applies and the app should just open.
+     */
+    fun delayBeforeLaunch(pkg: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (delayView != null) return true
+        if (Blocking.shouldBlock(pkg, now)) return false
+        if (!DelayRules.applies(Prefs.delayFor(pkg), false, passUntil[pkg] ?: 0L, now)) return false
+        showDelay(pkg, Prefs.delayFor(pkg), now, opened = false)
+        return delayView != null
+    }
+
+    /** Home or Back on Away's home screen while it counts down. */
+    fun cancelBeforeLaunch() { if (delayView != null && !delayOpened) hideDelay() }
 
     private fun appLabel(pkg: String): String = runCatching {
         packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
     }.getOrDefault(pkg)
 
-    private fun showDelay(pkg: String, secs: Int, now: Long) {
+    private fun showDelay(pkg: String, secs: Int, now: Long, opened: Boolean) {
         if (!::wm.isInitialized || delayView != null) return
+        // The app is already on screen: cover it first with the window that is ready to go.
+        if (opened) showShield("")
         val ink = 0xFFE9EEF5.toInt()
         val soft = 0xFF9FB3C8.toInt()
         fun label(t: String, sp: Float, c: Int) = TextView(this).apply {
@@ -449,7 +490,8 @@ class BlockerService : AccessibilityService() {
                 intArrayOf(0xFF0A0F1C.toInt(), 0xFF112A3A.toInt(), 0xFF0A0F1C.toInt()),
             )
             setPadding(64, 64, 64, 64)
-            alpha = 0f
+            // Fades in over the home screen, but never over the app, which would show through.
+            alpha = if (opened) 1f else 0f
             isClickable = true // swallow taps so the app underneath cannot be touched
         }
         root.addView(label(if (used >= 60_000L) Blocking.formatDuration(used) + " today" else name, 44f, ink).apply {
@@ -466,7 +508,7 @@ class BlockerService : AccessibilityService() {
                 setColor(0x26FFFFFF); cornerRadius = 100f; setStroke(2, 0x40FFFFFF)
             }
             setPadding(72, 26, 72, 26)
-            setOnClickListener { declineDelay() }
+            setOnClickListener { leaveDelay(toHome = true) }
         }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = 72 })
         val p = overlayParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -480,7 +522,11 @@ class BlockerService : AccessibilityService() {
         delayView = root
         delayPkg = pkg
         delayLeft = secs
-        root.animate().alpha(1f).setDuration(200).start()
+        delayOpened = opened
+        if (!opened) root.animate().alpha(1f).setDuration(200).start()
+        // The countdown covers the screen by itself once it has been drawn.
+        handler.removeCallbacks(preemptHide)
+        handler.postDelayed(preemptHide, 300)
         root.findViewWithTag<TextView>("count")?.let { popDigit(it, secs.toString()) }
         handler.removeCallbacks(delayTick)
         handler.postDelayed(delayTick, 1000)
@@ -495,28 +541,45 @@ class BlockerService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (pkg != null) {
             passUntil[pkg] = now + DelayRules.GRACE_MS
-            if (pkg in Prefs.blocked) Stats.recordOpen(now)
+            if (!delayOpened && Apps.launch(this, pkg)) {
+                // Stay up until the app's window arrives, which also counts the open.
+                handler.removeCallbacks(delayFailsafe)
+                handler.postDelayed(delayFailsafe, 3000)
+                return
+            }
+            if (delayOpened && pkg in Prefs.blocked) Stats.recordOpen(now)
         }
         hideDelay()
     }
 
-    private fun declineDelay() {
-        hideDelay()
-        currentPkg = null
-        performGlobalAction(GLOBAL_ACTION_HOME)
+    /** You left before the countdown ended. An app that was already running underneath is closed. */
+    private fun leaveDelay(toHome: Boolean) {
+        val pkg = delayPkg
+        if (pkg != null && DelayRules.closesOnLeave(delayOpened, toHome)) closeApp(pkg) else hideDelay()
     }
 
-    /** Dropped without opening the app (you left, or the screen turned off). */
-    private fun cancelDelay() = hideDelay()
+    /** Covers the screen, goes Home and swipes the app out of Recents. */
+    private fun closeApp(pkg: String) {
+        if (!quitting) {
+            showShield("Closing ${appLabel(pkg)}")
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            quitFromRecents(pkg)
+        }
+        currentPkg = null
+        hideDelay(fade = false) // the shield is already underneath, so the app never shows through
+    }
 
-    private fun hideDelay() {
+    private fun hideDelay(fade: Boolean = true) {
         handler.removeCallbacks(delayTick)
         handler.removeCallbacks(delayFailsafe)
         delayView?.let { v ->
-            v.animate().alpha(0f).setDuration(200).withEndAction { runCatching { wm.removeView(v) } }.start()
+            if (fade) v.animate().alpha(0f).setDuration(200).withEndAction { runCatching { wm.removeView(v) } }.start()
+            // Give the shield a frame or two to be drawn first.
+            else handler.postDelayed({ runCatching { wm.removeView(v) } }, 100)
         }
         delayView = null
         delayPkg = null
+        delayOpened = false
     }
 
     // --- Unlock pause: a short full-screen count after unlocking, to think before using the phone. ---

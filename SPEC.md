@@ -65,7 +65,7 @@
 
 ## 9. Launch delay
 - Each app can have a delay (off/5/10/15/30 s), set from the Distracting apps page or by long-pressing an app in the launcher. Default when switched on is 5 s.
-- A hard block always wins. Otherwise, opening the app by any route (launcher, notification, Recents) shows a full-screen countdown from the accessibility service with today's time in that app. Never mind goes Home; at 0 the app opens. Leaving during the countdown cancels it.
+- A hard block always wins. Otherwise, opening the app by any route (launcher, notification, Recents) shows a full-screen countdown from the accessibility service with today's time in that app. From Away's home screen the app is only started when the countdown ends. On other routes it is already running, so it is covered at once, and leaving (Never mind, Home, Recents, locking) closes it and removes it from Recents. Going to another app or taking a call only drops the countdown.
 - After continuing, the app opens without a new countdown for 60 seconds, extended while you stay in it.
 - The launcher runs its own countdown only if the accessibility service is not running.
 

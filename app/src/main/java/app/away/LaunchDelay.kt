@@ -27,4 +27,10 @@ object DelayRules {
      */
     fun applies(secs: Int, hardBlocked: Boolean, passUntil: Long, now: Long): Boolean =
         secs > 0 && !hardBlocked && now >= passUntil
+
+    /**
+     * Leaving a countdown closes the app, if it was running underneath. Not when you went to another app or
+     * a call came in: closing means passing through Recents, which would pull you out of it.
+     */
+    fun closesOnLeave(appRunning: Boolean, toHome: Boolean): Boolean = appRunning && toHome
 }

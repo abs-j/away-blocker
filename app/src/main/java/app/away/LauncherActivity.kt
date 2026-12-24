@@ -216,7 +216,8 @@ class LauncherActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Home pressed while already on home: bump so the drawer closes.
+        // Home pressed while already on home: bump so the drawer closes, and drop a running countdown.
+        BlockerService.instance?.cancelBeforeLaunch()
         resumes.intValue++
     }
 }
@@ -260,7 +261,7 @@ fun LauncherRoot(resumeRev: Int) {
     LaunchedEffect(resumeRev) { drawer = false; pending = null; now = System.currentTimeMillis() }
     // Home is the root: swallow Back here. Registered first, so the drawer's and the launch
     // countdown's own Back handlers (composed later) take priority while they are showing.
-    BackHandler { }
+    BackHandler { BlockerService.instance?.cancelBeforeLaunch() }
 
     // Recomputed whenever the clock ticks, the activity resumes or an edit happens.
     var all by remember { mutableStateOf(Apps.cache) }
@@ -303,13 +304,15 @@ fun LauncherRoot(resumeRev: Int) {
     }
 
     fun go(app: AppEntry) {
-        // The accessibility service shows the countdown on every route into the app;
-        // this one only covers the case where the service is not running.
+        // Count down first and start the app after, so it never shows early.
+        if (BlockerService.instance?.delayBeforeLaunch(app.pkg) == true) return
+        // This one only covers the case where the service is not running.
         val d = if (BlockerService.instance != null) 0 else Prefs.delayFor(app.pkg)
         if (d > 0) pending = app to d else Apps.launch(ctx, app.pkg)
     }
 
     fun swipeApp(pkg: String, fallback: Intent) {
+        if (pkg.isNotBlank() && BlockerService.instance?.delayBeforeLaunch(pkg) == true) return
         if (pkg.isNotBlank() && Apps.launch(ctx, pkg)) return
         runCatching { ctx.startActivity(fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }

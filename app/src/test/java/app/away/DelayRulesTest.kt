@@ -33,4 +33,13 @@ class DelayRulesTest {
         assertFalse(DelayRules.applies(10, false, passUntil = 2000, now = 1999))
         assertTrue(DelayRules.applies(10, false, passUntil = 2000, now = 2000))
     }
+
+    @Test fun leavingClosesAnAppThatWasRunning() =
+        assertTrue(DelayRules.closesOnLeave(appRunning = true, toHome = true))
+
+    @Test fun leavingNeverPullsYouOutOfAnotherApp() =
+        assertFalse(DelayRules.closesOnLeave(appRunning = true, toHome = false))
+
+    @Test fun nothingToCloseBeforeTheAppStarts() =
+        assertFalse(DelayRules.closesOnLeave(appRunning = false, toHome = true))
 }
