@@ -120,50 +120,59 @@ class TriageListener : NotificationListenerService() {
     private fun restoreHeld(onlyPkg: String? = null, onlyTitle: String? = null) {
         if (!canPost()) return
         val items = synchronized(held) {
-            val out = held.values.filter {
+            held.values.filter {
                 onlyPkg == null || (it.pkg == onlyPkg &&
                     (onlyTitle.isNullOrBlank() || it.title.trim().equals(onlyTitle.trim(), ignoreCase = true)))
             }
-            out.forEach { held.remove(it.key) }
-            out
         }
-        persist()
         val nm = getSystemService(NotificationManager::class.java)
-        items.forEach { h ->
-            // Best case: rebuild the app's own notification (buttons, reply, conversation style) in our
-            // quiet channel. After a restart only the text survives, so fall back to a plain copy.
-            val original = h.orig?.let { o ->
-                runCatching {
-                    Notification.Builder.recoverBuilder(this, o)
-                        .setChannelId(AwayApp.CH_RESTORED)
-                        .setGroup("held_${h.key}")
-                        .setGroupSummary(false)
-                        .setOngoing(false)
-                        .setAutoCancel(true)
-                        .setWhen(h.time)
-                        .setShowWhen(true)
-                        .build()
-                }.getOrNull()
-            }
-            if (original != null) {
-                nm.notify("held", h.key.hashCode(), original)
-                return@forEach
-            }
-            val b = Notification.Builder(this, AwayApp.CH_RESTORED)
-                .setSmallIcon(h.icon ?: Icon.createWithResource(this, R.drawable.ic_stat_away))
-                .setContentTitle(h.title.ifBlank { h.app })
-                .setContentText(h.text)
-                .setSubText(h.app)
-                .setStyle(Notification.BigTextStyle().bigText(h.text))
-                .setWhen(h.time)
-                .setShowWhen(true)
-                .setAutoCancel(true)
-                // A unique group per notification stops Android folding them under one Away bundle.
-                .setGroup("held_${h.key}")
-            (h.contentIntent ?: openAppIntent(h.pkg, h.key))?.let { b.setContentIntent(it) }
-            nm.notify("held", h.key.hashCode(), b.build())
+        // Each one leaves the held set only once it is showing again, so a failure never loses it.
+        val shown = items.filter { h ->
+            fun post(n: Notification) = nm.notify("held", h.key.hashCode(), n)
+            // Android refuses a notification that links to something Away may not read, such as a
+            // contact. Then show a copy with the same text and buttons, and last a plain copy.
+            Posting.firstThatWorks(
+                { post(h.orig?.let { rebuilt(h, it) } ?: copy(h, rich = true)) },
+                { post(copy(h, rich = true)) },
+                { post(copy(h, rich = false)) },
+            )
         }
+        if (shown.isEmpty()) return
+        synchronized(held) { shown.forEach { if (held[it.key] === it) held.remove(it.key) } }
+        persist()
     }
+
+    /** The app's own notification (buttons, reply, conversation style) in our quiet channel. */
+    private fun rebuilt(h: Held, orig: Notification): Notification =
+        Notification.Builder.recoverBuilder(this, orig)
+            .setChannelId(AwayApp.CH_RESTORED)
+            .setGroup("held_${h.key}")
+            .setGroupSummary(false)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setWhen(h.time)
+            .setShowWhen(true)
+            .build()
+
+    /** A copy of the text. [rich] adds the app's icon and buttons, when they survived. */
+    private fun copy(h: Held, rich: Boolean): Notification {
+        val b = Notification.Builder(this, AwayApp.CH_RESTORED)
+            .setSmallIcon(h.icon.takeIf { rich } ?: awayIcon())
+            .setContentTitle(h.title.ifBlank { h.app })
+            .setContentText(h.text)
+            .setSubText(h.app)
+            .setStyle(Notification.BigTextStyle().bigText(h.text))
+            .setWhen(h.time)
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            // A unique group per notification stops Android folding them under one Away bundle.
+            .setGroup("held_${h.key}")
+        if (rich) h.orig?.actions?.forEach { b.addAction(it) }
+        (h.contentIntent ?: openAppIntent(h.pkg, h.key))?.let { b.setContentIntent(it) }
+        return b.build()
+    }
+
+    private fun awayIcon() = Icon.createWithResource(this, R.drawable.ic_stat_away)
 
     /** Tap action for a notification restored from storage: open its app. */
     private fun openAppIntent(pkg: String, key: String): PendingIntent? {
@@ -252,7 +261,7 @@ class TriageListener : NotificationListenerService() {
         val h = synchronized(held) { held.remove(key) } ?: return
         persist()
         val b = Notification.Builder(this, AwayApp.CH_URGENT)
-            .setSmallIcon(h.icon ?: Icon.createWithResource(this, R.drawable.ic_stat_away))
+            .setSmallIcon(h.icon ?: awayIcon())
             .setContentTitle(h.title.ifBlank { h.app })
             .setContentText(h.text)
             .setSubText("${h.app} · urgent: $reason")
@@ -263,7 +272,16 @@ class TriageListener : NotificationListenerService() {
             .setAutoCancel(true)
             .setGroup("urgent_${h.key}")
         (h.contentIntent ?: openAppIntent(h.pkg, h.key))?.let { b.setContentIntent(it) }
-        getSystemService(NotificationManager::class.java).notify("urgent", h.key.hashCode(), b.build())
+        val nm = getSystemService(NotificationManager::class.java)
+        val shown = Posting.firstThatWorks(
+            { nm.notify("urgent", h.key.hashCode(), b.build()) },
+            { nm.notify("urgent", h.key.hashCode(), b.setSmallIcon(awayIcon()).build()) },
+        )
+        if (!shown) {
+            // Keep it for when the hold ends, unless a newer version arrived meanwhile.
+            synchronized(held) { held.putIfAbsent(key, h) }
+            persist()
+        }
     }
 
     private fun decide(pkg: String, app: String, title: String, text: String, category: String?): Verdict {

@@ -1,6 +1,6 @@
 # Handover
 
-Updated 23 December 2026. Branch `feat/today-screen-time-and-feature-toggles`, based on `claude/away-screen-time-focus-99deec`.
+Updated 24 December 2026. Branch `feat/today-screen-time-and-feature-toggles`, based on `claude/away-screen-time-focus-99deec`.
 
 ## Objective
 Make usage and focus settings easier to reach, understand and switch on or off. Replace time away with today's screen time plus a roast or encouragement.
@@ -12,6 +12,7 @@ Make usage and focus settings easier to reach, understand and switch on or off. 
 - Screen time and a comment on home, Today, lock screen and unlock pause.
 - Onboarding asks for Usage access. Private apps use an app picker instead of package names.
 - Fixed: Home during a launch countdown left it on screen and counted an open; home and Usage showed different totals; dark status bar icons in settings.
+- Fixed a crash when a hold ended with a notification that links to a contact: Android refuses it, so a copy with the same text and buttons is shown (`Posting`, `TriageListener.restoreHeld`). Notifications leave the held list only once shown.
 
 ## Decisions
 - Comments are fixed lines in the app, so they are free, private and offline.
@@ -19,13 +20,15 @@ Make usage and focus settings easier to reach, understand and switch on or off. 
 - The old "Streak 1h+" unlock pause becomes Every unlock.
 
 ## Verified
-- `./gradlew testDebugUnitTest assembleDebug`: 71 tests pass.
+- `./gradlew testDebugUnitTest assembleDebug`: 74 tests pass.
 - API 36 emulator, upgraded from old settings: home, Today, Focus, launch delay, daily limit, unlock pause, lock screen, urgent on and off.
+- The contact crash was reproduced on the old build and is gone on the fixed one, same steps (scheduled hold end, API 36 emulator).
+- Installed on the S23 as an update; services running, permissions kept.
 
 ## Not verified
-- On a real phone, and the new onboarding step.
+- The screens on the phone, a real contact message restored there, and the new onboarding step.
 - Named-app roasts appear from 20 minutes in one app; covered by unit tests only.
 
 ## Next
-- Install on the phone and try it for a day.
+- Try it on the phone for a day.
 - `claude/pause-smooth` and `claude/away-round2` are not merged. Both will conflict here in `BlockerService.kt` and `Stats.kt`.

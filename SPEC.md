@@ -52,7 +52,7 @@
 
 ## 6. Screen time
 - Phone, Messages, Maps, Settings, Contacts and the Play Store are never limited or blocked. Raising or removing a limit takes a 30 second wait; lowering is instant.
-- Held notifications are re-posted as the app's own notification (reply buttons, conversation style) in a quiet channel; after a process restart only the text survives.
+- Held notifications are re-posted as the app's own notification (reply buttons, conversation style) in a quiet channel; after a process restart only the text survives. If Android refuses the original (it links to a contact Away may not read), a copy with the same text and buttons is shown. Each one stays held until it is showing again.
 - Today tab (Usage access permission): today's total and comment, pickups, 7-day bars, per-app time today, distracting-app opens this week.
 - Tap an app to set a daily limit; reaching it blocks the app until midnight and removes it from home and search.
 
