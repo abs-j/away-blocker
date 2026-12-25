@@ -32,9 +32,9 @@ Then: personal, time-aware comments written by the user's own ChatGPT plan, as i
 - Installed on the S23 as an update; services running, permissions kept.
 - Launch delay on the S23 with Instagram: home search (Home, Back, run to zero), Recents (Never mind), direct start (Home).
 - With ChatGPT comments: installed on the S23 as an update, blocker and notification services running, no crashes. The phone was locked, so the new screens were not looked at.
+- The user signed in to ChatGPT in Away on the S23 and reports it works (25 December 2026).
 
 ## Not verified
-- ChatGPT sign-in and a live line on the phone. The user must complete the sign-in.
 - Whether ChatGPT answers within a 5 second launch delay. After 3 seconds the current comment is shown instead.
 - Locking the phone during a countdown (should close the app on unlock), and leaving a countdown for another app or a call.
 - The screens on the phone, a real contact message restored there, and the new onboarding step.
@@ -44,6 +44,5 @@ Then: personal, time-aware comments written by the user's own ChatGPT plan, as i
 - An app opened from a notification or another app can show for about 0.2 s before the countdown covers it; Android reports the window only once it is up.
 
 ## Next
-- The user signs in under Focus, Comments, Written by ChatGPT, then taps Write one now.
 - Try it on the phone for a day.
 - `claude/pause-smooth` and `claude/away-round2` are not merged. Both will conflict here in `BlockerService.kt` and `Stats.kt`.
