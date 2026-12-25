@@ -49,6 +49,20 @@ class RoastTest {
         assertTrue(RoastPrompt.tidy("word ".repeat(80) + "end.").length <= 281)
     }
 
+    @Test fun oneCommentLastsAnHour() {
+        val day = 1_000 * 60 * min
+        val at = day + 600 * min
+        fun due(now: Long, tone: Boolean = true) = CommentPlan.due(at, now, day, tone)
+        fun usable(now: Long, tone: Boolean = true) = CommentPlan.usable(at, now, day, tone)
+        // Once it arrives nothing more is asked for, even by a screen whose clock is behind.
+        listOf(at - 5 * min, at - 1, at, at + 59 * min).forEach { assertFalse(due(it)); assertTrue(usable(it)) }
+        assertTrue(due(at + 61 * min) && usable(at + 61 * min))
+        assertFalse(usable(at + 91 * min))
+        assertTrue(due(at + min, tone = false) && !usable(at + min, tone = false))
+        assertTrue(CommentPlan.due(day - min, day + min, day, true) && !CommentPlan.usable(day - min, day + min, day, true))
+        assertTrue(CommentPlan.due(0L, at, day, true))
+    }
+
     @Test fun roastFallsBackBeforeTheCountdownEnds() {
         DelayRules.STEPS.filter { it > 0 }.forEach { assertTrue(DelayRules.roastWaitMs(it) < it * 1000L) }
     }

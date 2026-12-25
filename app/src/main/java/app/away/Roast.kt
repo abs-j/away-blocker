@@ -114,12 +114,27 @@ object RoastPrompt {
     }
 }
 
+/** When the hourly comment is shown and replaced. Pure, so it can be unit tested. */
+object CommentPlan {
+    private const val HOUR = 60 * 60_000L
+
+    /** The least time between two requests for a comment. */
+    const val GAP_MS = 60_000L
+
+    /** A time slightly ahead of [now] counts as just written. */
+    private fun current(at: Long, today: Long, sameTone: Boolean) = sameTone && at >= today
+
+    fun due(at: Long, now: Long, today: Long, sameTone: Boolean) = !current(at, today, sameTone) || now - at > HOUR
+
+    /** An old comment stays up a little longer while the next one is written. */
+    fun usable(at: Long, now: Long, today: Long, sameTone: Boolean) = current(at, today, sameTone) && now - at < HOUR * 3 / 2
+}
+
 /**
  * Comments and roasts written by ChatGPT, with [Nudge]'s built-in lines whenever it is off, signed out or slow.
  * The comment under the day's total is written about once an hour; the launch delay gets a new one every time.
  */
 object Roast {
-    private const val HOUR = 60 * 60_000L
     private const val REMEMBER = 12
     /** Stops a fault from using up the plan. Normal use is well under this. */
     const val DAILY_CAP = 150
@@ -139,10 +154,16 @@ object Roast {
     fun comment(ctx: Context, day: DaySummary, now: Long = System.currentTimeMillis()): String? {
         val plain = Nudge.now(day, now) ?: return null
         if (!isOn()) return plain
-        val age = now - Prefs.aiCommentAt
-        val usable = Prefs.aiCommentTone == Prefs.tone.name && age >= 0 && Prefs.aiCommentAt >= UsageTracker.dayStart(now)
-        if ((!usable || age > HOUR) && now >= retryAt && writing.compareAndSet(false, true)) refresh(ctx.applicationContext)
-        return if (usable && age < HOUR * 3 / 2) Prefs.aiComment else plain
+        // Not [now]: a screen's clock can be behind the time the comment was written.
+        val clock = System.currentTimeMillis()
+        val sameTone = Prefs.aiCommentTone == Prefs.tone.name
+        val today = UsageTracker.dayStart(clock)
+        if (CommentPlan.due(Prefs.aiCommentAt, clock, today, sameTone) && clock >= retryAt && writing.compareAndSet(false, true)) {
+            // Set before asking, so whatever happens there is a pause before the next request.
+            retryAt = clock + CommentPlan.GAP_MS
+            refresh(ctx.applicationContext)
+        }
+        return if (CommentPlan.usable(Prefs.aiCommentAt, clock, today, sameTone)) Prefs.aiComment else plain
     }
 
     private fun refresh(app: Context) = pool.execute {

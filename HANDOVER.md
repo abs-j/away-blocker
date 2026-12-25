@@ -26,12 +26,13 @@ Then: personal, time-aware comments written by the user's own ChatGPT plan, as i
 - The old "Streak 1h+" unlock pause becomes Every unlock.
 
 ## Verified
-- `./gradlew testDebugUnitTest assembleDebug`: 85 tests pass.
+- `./gradlew testDebugUnitTest assembleDebug`: 86 tests pass.
 - API 36 emulator, upgraded from old settings: home, Today, Focus, launch delay, daily limit, unlock pause, lock screen, urgent on and off.
 - The contact crash was reproduced on the old build and is gone on the fixed one, same steps (scheduled hold end, API 36 emulator).
 - Installed on the S23 as an update; services running, permissions kept.
 - Launch delay on the S23 with Instagram: home search (Home, Back, run to zero), Recents (Never mind), direct start (Home).
 - With ChatGPT comments: installed on the S23 as an update, blocker and notification services running, no crashes. The phone was locked, so the new screens were not looked at.
+- Fixed a loop that asked ChatGPT for a new comment every few seconds, because the home screen's clock was behind the comment's time (`CommentPlan`). On the S23, no requests in 25 seconds on Away's home screen.
 - The user signed in to ChatGPT in Away on the S23 and reports it works (25 December 2026).
 
 ## Not verified

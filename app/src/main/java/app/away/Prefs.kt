@@ -274,12 +274,12 @@ object Prefs {
         get() = sp.getString("aiProblem", "") ?: ""
         set(v) = sp.edit().putString("aiProblem", v).apply()
 
-    fun roastsToday(): Int = if (sp.getString("roastDay", "") == today()) sp.getInt("roasts", 0) else 0
+    fun roastsToday(): Int = if (sp.getString("aiCallsDay", "") == today()) sp.getInt("aiCalls", 0) else 0
 
     @Synchronized
     fun countRoast() {
         val n = roastsToday() + 1
-        sp.edit().putString("roastDay", today()).putInt("roasts", n).apply()
+        sp.edit().putString("aiCallsDay", today()).putInt("aiCalls", n).apply()
     }
 
     /** Optional model override. Blank means the provider default. */
