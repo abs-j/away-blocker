@@ -1,6 +1,6 @@
 # Handover
 
-Updated 25 December 2026. Branch `claude/chatgpt-roasts`, based on `feat/today-screen-time-and-feature-toggles`.
+Updated 25 December 2026. Merged into `main` from `claude/chatgpt-roasts`, including `feat/today-screen-time-and-feature-toggles`.
 
 ## Objective
 Make usage and focus settings easier to reach, understand and switch on or off. Replace time away with today's screen time plus a roast or encouragement.
