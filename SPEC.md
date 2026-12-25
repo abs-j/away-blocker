@@ -13,7 +13,8 @@
 - Away shows today's total screen time, never time away. It appears on home under the clock, on the Today tab, in the unlock pause and on the lock screen. Every place adds up the same thing: apps that can be opened from a launcher (`DaySummary`).
 - Under the total is one comment (`Nudge`). It calls out the most-used distracting app by name from 20 minutes ("Did you really need 30 minutes of Instagram already? It's only 11am."). Otherwise it judges the total against a 3 hour day spread over 7am to 11pm. From 11pm to 4am it tells you to sleep.
 - Tone: Mix (roast a bad stretch, encourage a good one; default), Roast me, Be nice. The line changes each hour.
-- Comments are written in the app. No AI and no network.
+- Built-in comments are written in the app, with no AI and no network. They are the default and the fallback.
+- Optional ChatGPT comments (`AI_COMMENTS`, off until sign-in): on home, Today and the unlock pause, one line at most every hour. Launch delays ask for a new line each time and show a line they already have if it is late. 12 angles are used in turn and the last 12 lines are sent so they do not repeat. At most 150 requests a day. The lock screen always uses built-in lines.
 - The lock screen shows the total only while locked and never names an app.
 
 ## 3. Notification triage

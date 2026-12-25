@@ -172,7 +172,8 @@ fun TodayScreen() {
                     Text("SCREEN TIME TODAY", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, letterSpacing = 1.6.sp)
                     Text(fmtUse((shown.value * 60_000L).toLong()), style = MaterialTheme.typography.displayLarge, color = cs.onSurface, maxLines = 1, softWrap = false)
                     // Empty until the first query lands, so it does not praise a zero that is still loading.
-                    if (loaded) Nudge.now(day)?.let {
+                    Roast.version.intValue
+                    if (loaded) Roast.comment(ctx, day)?.let {
                         Text(it, Modifier.padding(top = 4.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
                     }
                     Spacer(Modifier.height(8.dp))

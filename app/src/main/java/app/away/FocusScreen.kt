@@ -178,6 +178,15 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
             Feature.COMMENTS -> FeatureRow(f, isOn, lacks, onChange = set) {
                 ChoiceChips(Tone.entries.map { it.label }, Prefs.tone.ordinal) { Prefs.tone = Tone.entries[it]; rev++ }
             }
+            Feature.AI_COMMENTS -> {
+                val signedIn = remember(rev) { Prefs.chatEmail.isNotEmpty() }
+                FeatureRow(
+                    f, isOn && signedIn, false, enabled = usable,
+                    detail = if (signedIn) null else "Optional. Sign in with ChatGPT, no API key",
+                    openLabel = "Account, name and goals", onOpen = { onOpen(SubPage.COMMENTS) },
+                    onChange = { if (it && !signedIn) onOpen(SubPage.COMMENTS) else set(it) },
+                )
+            }
         }
     }
 
@@ -329,8 +338,8 @@ private fun AboutDialog(onDismiss: () -> Unit, onRunSetup: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Spend less time on your phone, without missing what matters.")
                 Text(
-                    "Everything stays on your phone. Notification text is only sent out if you add your own AI key, " +
-                        "and then only to that provider, with numbers, emails and links removed.",
+                    "Everything stays on your phone unless you add AI. Your own AI key sends notification text to that provider, " +
+                        "with numbers, emails and links removed. Signing in to ChatGPT sends your screen time to OpenAI to write comments.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

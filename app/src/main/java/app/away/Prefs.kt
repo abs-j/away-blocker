@@ -227,6 +227,61 @@ object Prefs {
         get() = secure.getString("apiKey", "") ?: ""
         set(v) = secure.edit().putString("apiKey", v.trim()).apply()
 
+    /** The ChatGPT sign-in as JSON, encrypted. Read and written only by [ChatGpt]. */
+    var chatGpt: String
+        get() = secure.getString("chatgpt", "") ?: ""
+        set(v) = secure.edit().putString("chatgpt", v).apply()
+
+    /** The signed-in ChatGPT account, or blank when signed out. */
+    var chatEmail: String
+        get() = sp.getString("chatEmail", "") ?: ""
+        set(v) = sp.edit().putString("chatEmail", v).apply()
+
+    var chatModels: String
+        get() = sp.getString("chatModels", "[]") ?: "[]"
+        set(v) = sp.edit().putString("chatModels", v).apply()
+
+    var chatModel: String?
+        get() = sp.getString("chatModel", null)
+        set(v) = sp.edit().putString("chatModel", v).apply()
+
+    /** What the comments call you. Null until it is typed or comes from the ChatGPT account. */
+    var myName: String?
+        get() = sp.getString("myName", null)
+        set(v) = sp.edit().putString("myName", v).apply()
+
+    var goals: String
+        get() = sp.getString("goals", null) ?: Roast.GOALS
+        set(v) = sp.edit().putString("goals", v).apply()
+
+    // The current ChatGPT comment and what keeps the next one different.
+    val aiComment: String get() = sp.getString("aiComment", "") ?: ""
+    val aiCommentTone: String get() = sp.getString("aiCommentTone", "") ?: ""
+    val aiCommentAt: Long get() = sp.getLong("aiCommentAt", 0L)
+    fun setAiComment(text: String, tone: Tone, at: Long) =
+        sp.edit().putString("aiComment", text).putString("aiCommentTone", tone.name).putLong("aiCommentAt", at).apply()
+
+    var aiRecent: List<String>
+        get() = getList("aiRecent")
+        set(v) = putList("aiRecent", v)
+
+    var aiAngles: List<Int>
+        get() = getList("aiAngles").mapNotNull { it.toIntOrNull() }
+        set(v) = putList("aiAngles", v.map { it.toString() })
+
+    /** Why the last ChatGPT line failed, or blank if it worked. */
+    var aiProblem: String
+        get() = sp.getString("aiProblem", "") ?: ""
+        set(v) = sp.edit().putString("aiProblem", v).apply()
+
+    fun roastsToday(): Int = if (sp.getString("roastDay", "") == today()) sp.getInt("roasts", 0) else 0
+
+    @Synchronized
+    fun countRoast() {
+        val n = roastsToday() + 1
+        sp.edit().putString("roastDay", today()).putInt("roasts", n).apply()
+    }
+
     /** Optional model override. Blank means the provider default. */
     var model: String
         get() = sp.getString("model", "") ?: ""

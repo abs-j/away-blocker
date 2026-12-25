@@ -500,6 +500,9 @@ class BlockerService : AccessibilityService() {
         root.addView(label(if (used >= 60_000L) "on $name. Open it again?" else "Do you need this right now?", 16f, soft).apply {
             setPadding(0, 12, 0, 48)
         })
+        // Room is kept for the roast from the start, so nothing moves when it arrives.
+        val roast = if (!Roast.isOn()) null else label("", 18f, 0xFFD5DEE9.toInt()).apply { minLines = 4; setPadding(0, 0, 0, 24) }
+        if (roast != null) root.addView(roast)
         root.addView(label("", 72f, ink).apply { tag = "count"; typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL) })
         root.addView(Button(this).apply {
             text = "Never mind"; isAllCaps = false; setTextColor(ink)
@@ -524,6 +527,17 @@ class BlockerService : AccessibilityService() {
         delayLeft = secs
         delayOpened = opened
         if (!opened) root.animate().alpha(1f).setDuration(200).start()
+        if (roast != null) {
+            fun say(t: String?) {
+                if (t == null || delayView !== root || roast.text.isNotEmpty()) return
+                roast.text = t
+                roast.alpha = 0f
+                roast.animate().alpha(1f).setDuration(300).start()
+            }
+            Roast.forOpen(this, pkg) { say(it) }
+            // A short delay can end before ChatGPT answers, so show the current comment while there is time to read it.
+            handler.postDelayed({ say(DaySummary.cached(this, now)?.let { Roast.comment(this, it, now) }) }, DelayRules.roastWaitMs(secs))
+        }
         // The countdown covers the screen by itself once it has been drawn.
         handler.removeCallbacks(preemptHide)
         handler.postDelayed(preemptHide, 300)
@@ -677,7 +691,7 @@ class BlockerService : AccessibilityService() {
             addView(digit, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         root.addView(box, LinearLayout.LayoutParams(600, 600))
-        root.addView(label(day?.let { Nudge.now(it, now) } ?: prompts.random(), 18f, 0xFFD5DEE9.toInt()).apply { setPadding(0, 8, 0, 72) })
+        root.addView(label(day?.let { Roast.comment(this, it, now) } ?: prompts.random(), 18f, 0xFFD5DEE9.toInt()).apply { setPadding(0, 8, 0, 72) })
         root.addView(Button(this).apply {
             text = "Lock phone"; isAllCaps = false; setTextColor(ink)
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)

@@ -396,7 +396,8 @@ fun LauncherRoot(resumeRev: Int) {
                         .combinedClickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { openAway(TAB_TODAY) }),
                 ) {
                     Text(Blocking.formatDuration(summary.total) + " today", fontSize = 24.sp, fontWeight = FontWeight.Light)
-                    Nudge.now(summary, now)?.let { Text(it, Modifier.padding(top = 2.dp, bottom = 6.dp), color = Dim, fontSize = 16.sp) }
+                    Roast.version.intValue // read, so a new comment shows as soon as it arrives
+                    Roast.comment(ctx, summary, now)?.let { Text(it, Modifier.padding(top = 2.dp, bottom = 6.dp), color = Dim, fontSize = 16.sp) }
                 }
             } else if (showTime && !usageAccess) {
                 Text(

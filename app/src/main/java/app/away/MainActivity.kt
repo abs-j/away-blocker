@@ -127,7 +127,7 @@ const val TAB_FOCUS = 1
 const val TAB_DIGEST = 2
 
 /** Pages opened from a row on the Focus tab. */
-enum class SubPage { DISTRACTING, TRIAGE }
+enum class SubPage { DISTRACTING, TRIAGE, COMMENTS }
 
 private data class Tab(val label: String, val on: ImageVector, val off: ImageVector)
 
@@ -192,6 +192,7 @@ fun App(startTab: Int = 0, onRunSetup: () -> Unit = {}) {
                     when (page) {
                         SubPage.DISTRACTING -> AppsScreen()
                         SubPage.TRIAGE -> TriageScreen()
+                        SubPage.COMMENTS -> CommentsScreen()
                     }
                 }
             }

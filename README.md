@@ -10,6 +10,7 @@ Away is an Android app that blocks the apps that pull you in, holds notification
 - **Switch anything on or off.** Every feature has its own switch on one tab, and remembers it. Need an app? Wait 30 seconds and it unlocks for 10 minutes.
 - **Quiet notifications.** During Focus, notifications wait in a digest and come back when Focus ends, even if your phone restarts. Urgent ones still come through: verification codes, people you mark as VIPs, calls to call back, emergencies, travel changes and security alerts.
 - **Optional AI triage.** Add your own Anthropic or OpenRouter key to judge everything the rules do not catch.
+- **Optional ChatGPT comments.** Sign in with ChatGPT to have your own plan write the comments and a fresh roast on each launch delay, using your name, goals, the time and your week. No API key.
 - **A calm home screen.** Today's screen time, a roast or some encouragement, a few pinned apps as text, and instant search. Distracting apps disappear during Focus.
 - **Lock screen total.** Today's screen time while the phone is locked. App names are never shown there.
 - **Unlock pause.** A calm 5 second pause after you unlock, so you can decide whether you really want to go in. Every unlock, or only in Focus.
@@ -32,7 +33,7 @@ Because Away is installed from a download, Android hides its Accessibility switc
 |---|---|
 | Accessibility | See which app is in front, to block your chosen apps during Focus, show pauses and lock the screen on double tap. It never reads your messages, typing or screen content. |
 | Notification access (optional) | Hold notifications during Focus and bring them back afterwards. |
-| Usage access (optional) | Read how long each app was on screen, for screen time, comments and daily limits. Stays on your phone. |
+| Usage access (optional) | Read how long each app was on screen, for screen time, comments and daily limits. Stays on your phone unless you turn on ChatGPT comments. |
 | Notifications | The lock screen total and urgent alerts. |
 | Battery unrestricted (optional) | Keeps blocking running. |
 | Home app (optional) | Use Away's home screen. |

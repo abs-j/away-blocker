@@ -28,6 +28,9 @@ object DelayRules {
     fun applies(secs: Int, hardBlocked: Boolean, passUntil: Long, now: Long): Boolean =
         secs > 0 && !hardBlocked && now >= passUntil
 
+    /** How long a [secs] countdown waits for a new roast before showing a line it already has. */
+    fun roastWaitMs(secs: Int): Long = (secs * 600L).coerceIn(2_500L, 9_000L)
+
     /**
      * Leaving a countdown closes the app, if it was running underneath. Not when you went to another app or
      * a call came in: closing means passing through Recents, which would pull you out of it.
