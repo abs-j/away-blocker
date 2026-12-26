@@ -28,7 +28,14 @@ data class RoastFacts(
     val apps: List<Use>,
     /** Full days before today, newest first. Days Android no longer remembers are left out. */
     val week: List<Day>,
+    /** Opens of [app] today including this one, and the time away before it. */
+    val opens: Int = 0,
+    val awayMs: Long? = null,
+    val window: Window? = null,
 ) {
+    /** Timed windows of [app]: their length, how many were used today, whether one just ended, and the stopping streak. */
+    data class Window(val minutes: Int, val used: Int, val timeUp: Boolean, val streak: Int)
+
     data class Use(val label: String, val today: Long, val week: Long)
     data class Day(val date: LocalDate, val total: Long, val app: Long, val pickups: Int)
 
@@ -37,10 +44,22 @@ data class RoastFacts(
         if (name.isNotBlank()) line("Name: $name")
         if (goals.isNotBlank()) line("Their goals, in their words: $goals")
         line("Right now: " + now.format(DateTimeFormatter.ofPattern("h:mm a, EEEE d MMMM", Locale.ENGLISH)))
-        line(if (app != null) "Moment: they just opened $app and are waiting to get in" else "Moment: they are looking at their home screen")
+        line(
+            when {
+                app == null -> "Moment: they are looking at their home screen"
+                window?.timeUp == true -> "Moment: their ${window.minutes}-minute window in $app just ran out and they are deciding whether to keep going"
+                else -> "Moment: they just opened $app and are waiting to get in"
+            },
+        )
         line("\nToday so far\nWhole phone: ${Nudge.spoken(total)}, ${count(pickups, "pickup")}")
         line("Whole phone by this time yesterday: ${Nudge.spoken(totalByNowYesterday)}")
         apps.forEach { line("${it.label}: ${Nudge.spoken(it.today)}") }
+        if (app != null && opens > 0) line("$app opened ${count(opens, "time")} today")
+        if (awayMs != null && window?.timeUp != true) line("Last left $app: ${if (awayMs < 60_000) "under a minute" else Nudge.spoken(awayMs)} ago")
+        if (window != null) {
+            line("Timed windows of $app used today: ${window.used}")
+            line("Times in a row they stopped when a window ended: ${window.streak}")
+        }
         if (week.isNotEmpty()) {
             line("\nThe last ${count(week.size, "full day")}")
             week.forEach { d ->
@@ -114,6 +133,41 @@ object RoastPrompt {
     }
 }
 
+/** The shield's own lines, for when there is no AI or it is late. Pure. */
+object ShieldLines {
+    fun options(f: RoastFacts, tone: Tone): List<String> {
+        val app = f.app ?: return emptyList()
+        val use = f.apps.firstOrNull()
+        val today = use?.today ?: 0L
+        val average = if (f.week.isEmpty()) 0L else (use?.week ?: 0L) / f.week.size
+        val at = f.now.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase(Locale.ENGLISH)
+        val good = f.week.isNotEmpty() && today <= average
+        val streak = f.window?.takeIf { it.timeUp }?.streak ?: 0
+        val kind = tone == Tone.KIND || (tone == Tone.MIX && good && f.opens < 5)
+        return buildList {
+            if (kind) {
+                add("Is this what you want to do right now?")
+                add("$app will still be there later. What were you about to do?")
+                if (streak > 0) add("You stopped ${count(streak, "time")} in a row. You can do it again.")
+                if (today >= MIN && good) add("${Nudge.spoken(today)} of $app today, under your usual. A good place to stay.")
+                return@buildList
+            }
+            if (f.opens > 1) add("It is $at and this is open number ${f.opens} of $app.")
+            if (today >= MIN) add("${Nudge.spoken(today)} of $app today. Name one thing from it you will remember tomorrow.")
+            f.awayMs?.takeIf { it < 30 * MIN && f.window?.timeUp != true }?.let {
+                add("You left $app ${if (it < MIN) "under a minute" else Nudge.spoken(it)} ago. What did you think happened in there?")
+            }
+            if ((use?.week ?: 0L) >= 60 * MIN) add("$app took ${Nudge.spoken(use!!.week)} over your last ${count(f.week.size, "day")}. Quick, what did you get for it?")
+            if (average >= MIN && today > average) add("You usually spend ${Nudge.spoken(average)} a day on $app. It is $at and you are already past it.")
+            if (streak > 1) add("You have walked away $streak times in a row. Bold thing to throw out for more $app.")
+            if (isEmpty()) add("Do you need $app right now, or did your thumb decide?")
+        }.map { it.replaceFirstChar(Char::uppercase) }
+    }
+
+    private const val MIN = 60_000L
+    private fun count(n: Int, unit: String) = "$n $unit" + if (n == 1) "" else "s"
+}
+
 /** When the hourly comment is shown and replaced. Pure, so it can be unit tested. */
 object CommentPlan {
     private const val HOUR = 60 * 60_000L
@@ -148,7 +202,10 @@ object Roast {
     /** Bumped when a new comment arrives, so the screens showing it refresh. */
     val version = mutableIntStateOf(0)
 
-    fun isOn(): Boolean = Prefs.isOn(Feature.COMMENTS) && Prefs.isOn(Feature.AI_COMMENTS) && Prefs.chatEmail.isNotEmpty()
+    fun isOn(): Boolean = Prefs.isOn(Feature.COMMENTS) && Prefs.isOn(Feature.AI_COMMENTS) && hasAi()
+
+    /** Signed in to ChatGPT, or told to use the AI key instead. */
+    fun hasAi(): Boolean = Prefs.chatEmail.isNotEmpty() || (Prefs.commentsWithKey && Prefs.apiKey.isNotBlank())
 
     /** The comment under today's total: ChatGPT's if there is a recent one, else a built-in line. Null when Comments is off. */
     fun comment(ctx: Context, day: DaySummary, now: Long = System.currentTimeMillis()): String? {
@@ -177,15 +234,29 @@ object Roast {
         } finally { writing.set(false) }
     }
 
-    /** A roast for opening [pkg] right now. [done] runs on the main thread, with null when ChatGPT cannot answer. */
-    fun forOpen(ctx: Context, pkg: String, done: (String?) -> Unit) {
-        if (!isOn() || pkg in Prefs.privateSet()) { done(null); return }
+    /** Whether [forOpen] will ask an AI about [pkg]. Private apps are never sent. */
+    fun asksAi(pkg: String): Boolean = isOn() && pkg !in Prefs.privateSet()
+
+    /**
+     * Lines for the shield in front of [pkg], both handed over on the main thread. [builtIn] is written on the phone
+     * and comes first. [done] follows only if [asksAi], with null when the AI cannot answer.
+     */
+    fun forOpen(ctx: Context, pkg: String, timeUp: Boolean, builtIn: (String) -> Unit, done: (String?) -> Unit) {
         val app = ctx.applicationContext
         pool.execute {
-            val text = runCatching { write(app, pkg) }.getOrNull()
+            val facts = runCatching { facts(app, pkg, timeUp) }.getOrNull()
+            val recent = Prefs.aiRecent
+            val lines = facts?.let { ShieldLines.options(it, Prefs.tone) }.orEmpty()
+            val plain = lines.filter { it !in recent }.ifEmpty { lines }.randomOrNull() ?: "Do you need this right now?"
+            main.post { builtIn(plain) }
+            if (!asksAi(pkg)) return@execute
+            val text = runCatching { write(app, pkg, facts) }.getOrNull()
             main.post { done(text) }
         }
     }
+
+    /** Reads the past week once, so the first shield of the day is not kept waiting. */
+    fun warm(ctx: Context) { val app = ctx.applicationContext; pool.execute { runCatching { facts(app, null) } } }
 
     /** For the Test button: the line, or the reason there is none. */
     fun test(ctx: Context, done: (text: String?, problem: String) -> Unit) {
@@ -196,12 +267,14 @@ object Roast {
         }
     }
 
-    private fun write(ctx: Context, pkg: String?): String {
+    private fun write(ctx: Context, pkg: String?, known: RoastFacts? = null): String {
         try {
             if (Prefs.roastsToday() >= DAILY_CAP) throw IOException("That is $DAILY_CAP lines today, the most Away asks for")
-            val content = RoastPrompt.request(facts(ctx, pkg), Prefs.tone, angle(), Math.random() < 0.5, Prefs.aiRecent)
+            val content = RoastPrompt.request(known ?: facts(ctx, pkg), Prefs.tone, angle(), Math.random() < 0.5, Prefs.aiRecent)
             Prefs.countRoast()
-            val text = RoastPrompt.tidy(ChatGpt.ask(RoastPrompt.SYSTEM, content))
+            val text = RoastPrompt.tidy(
+                if (Prefs.chatEmail.isNotEmpty()) ChatGpt.ask(RoastPrompt.SYSTEM, content) else Haiku.write(RoastPrompt.SYSTEM, content),
+            )
             synchronized(this) { Prefs.aiRecent = (Prefs.aiRecent + text).takeLast(REMEMBER) }
             Prefs.aiProblem = ""
             return text
@@ -222,8 +295,9 @@ object Roast {
     /** Full days do not change, so each is read once. */
     private val days = java.util.concurrent.ConcurrentHashMap<Long, Map<String, Long>>()
 
-    private fun facts(ctx: Context, pkg: String?): RoastFacts {
+    private fun facts(ctx: Context, pkg: String?, timeUp: Boolean = false): RoastFacts {
         val now = System.currentTimeMillis()
+        val visits = pkg?.let { UsageTracker.visits(ctx, it, now) }
         if (Apps.cache.isEmpty()) Apps.cache = Apps.loadAll(ctx)
         val labels = Apps.cache.associate { it.pkg to (Prefs.renames[it.pkg] ?: it.label) }
         val zone = ZoneId.systemDefault()
@@ -238,8 +312,8 @@ object Roast {
             if (use.isEmpty()) null
             else RoastFacts.Day(Instant.ofEpochMilli(starts[i]).atZone(zone).toLocalDate(), use.values.sum(), pkg?.let { use[it] } ?: 0L, pickups[i + 1].pickups)
         }
-        // Private apps are never named to the AI, and neither is anything you have not marked as distracting.
-        val named = (listOfNotNull(pkg) + Prefs.blocked).distinct().filter { it in labels && it !in Prefs.privateSet() }
+        // [pkg] itself can be private: [asksAi] keeps those facts on the phone. Other private apps are never named to the AI, and neither is anything you have not marked as distracting.
+        val named = (listOfNotNull(pkg) + Prefs.blocked).distinct().filter { it in labels && (it == pkg || it !in Prefs.privateSet()) }
         val yesterday = UsageTracker.dayStart(now, 1)
         return RoastFacts(
             name = Prefs.myName.orEmpty(), goals = Prefs.goals, now = Instant.ofEpochMilli(now).atZone(zone),
@@ -249,6 +323,8 @@ object Roast {
             apps = named.map { p -> RoastFacts.Use(labels.getValue(p), today[p] ?: 0L, past.sumOf { it[p] ?: 0L }) }
                 .filterIndexed { i, u -> (pkg != null && i == 0) || u.today >= 60_000 || u.week >= 60_000 },
             week = week,
+            opens = visits?.opens ?: 0, awayMs = visits?.awayMs,
+            window = pkg?.takeIf { Gate.windowed(it) }?.let { RoastFacts.Window(Prefs.windowMins, Prefs.windowsUsed(it), timeUp, Prefs.score.streak) },
         )
     }
 }

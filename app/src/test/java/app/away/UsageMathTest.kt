@@ -74,4 +74,15 @@ class UsageMathTest {
         )
         assertEquals(6 * min, t["a"])
     }
+
+    @Test fun visitsCountOpensNotScreens() {
+        fun e(p: String, t: Long, k: UsageMath.Kind) = UsageMath.Ev(p, "Main", k, t)
+        val up = UsageMath.Kind.RESUME; val down = UsageMath.Kind.PAUSE; val m = 60_000L
+        val first = listOf(e("a", 0, up), e("a", m, down), e("a", m, up))
+        assertEquals("moving inside an app is one open", UsageMath.Visits(1, null), UsageMath.visits(first, "a", m))
+        val back = first + listOf(e("a", 2 * m, down), e("home", 2 * m, up), e("a", 6 * m, up))
+        assertEquals(UsageMath.Visits(2, 4 * m), UsageMath.visits(back, "a", 6 * m))
+        assertEquals("about to open again", UsageMath.Visits(3, m), UsageMath.visits(back + e("a", 7 * m, down), "a", 8 * m))
+        assertEquals("never opened", UsageMath.Visits(1, null), UsageMath.visits(back, "b", 8 * m))
+    }
 }

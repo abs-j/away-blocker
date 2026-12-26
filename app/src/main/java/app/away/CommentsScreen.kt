@@ -41,6 +41,7 @@ fun CommentsScreen() {
     var goals by remember { mutableStateOf(Prefs.goals) }
     var testing by remember { mutableStateOf(false) }
     var sample by remember { mutableStateOf("") }
+    var withKey by remember { mutableStateOf(Prefs.commentsWithKey && Prefs.apiKey.isNotBlank()) }
 
     fun signedIn(problem: String) {
         waiting = false
@@ -52,7 +53,7 @@ fun CommentsScreen() {
     }
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(PagePad)) {
-        PageHeader("ChatGPT comments", "Lines about your day, and a new roast each time a launch delay counts down")
+        PageHeader("AI comments", "Lines about your day, and a new roast each time an app is paused")
         Panel {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (email.isEmpty()) {
@@ -73,6 +74,16 @@ fun CommentsScreen() {
             }
         }
 
+        if (email.isEmpty() && Prefs.apiKey.isNotBlank()) {
+            Panel(Modifier.padding(top = 12.dp)) {
+                ToggleRow("Use my AI key instead", "The one from AI triage, at your provider's price", withKey) {
+                    withKey = it
+                    Prefs.commentsWithKey = it
+                    if (it) Prefs.setOn(Feature.AI_COMMENTS, true)
+                }
+            }
+        }
+
         SectionLabel("About you")
         Panel {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -87,7 +98,7 @@ fun CommentsScreen() {
             }
         }
 
-        if (email.isNotEmpty()) {
+        if (email.isNotEmpty() || withKey) {
             SectionLabel("Try it")
             Panel {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -105,8 +116,9 @@ fun CommentsScreen() {
         }
 
         Text(
-            "Each line sends OpenAI your name and goals, the time and date, total phone time and pickups, and the minutes for your distracting apps " +
-                "and the app you are opening, for today and the last 7 days. Private apps and all other apps are never named. " +
+            "Each line sends OpenAI, or your key's provider, your name and goals, the time and date, total phone time and pickups, and the minutes for your distracting apps " +
+                "and the app you are opening, for today and the last 7 days. A roast adds how often you opened that app today, when you last left it, " +
+                "and your timed windows. Private apps and all other apps are never named. " +
                 "The lock screen always uses the built-in lines.",
             Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,

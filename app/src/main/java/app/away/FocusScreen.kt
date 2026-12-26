@@ -82,11 +82,11 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
     var start by remember { mutableIntStateOf(Prefs.startMin) }
     var end by remember { mutableIntStateOf(Prefs.endMin) }
     var countdown by remember { mutableIntStateOf(0) }
-    // Which schedule time is being edited: 0 none, 1 start, 2 end.
+    // Which schedule time is being edited: 0 none, 1 start, 2 end, 3 and 4 lockout start and end.
     var picking by remember { mutableIntStateOf(0) }
     var missing by remember { mutableStateOf(Need.entries.filterNot { hasNeed(ctx, it) }.toSet()) }
     var a11yRunning by remember { mutableStateOf(BlockerService.instance != null) }
-    var limitsOff by remember { mutableStateOf(false) }
+    var loosen by remember { mutableStateOf<Loosen?>(null) }
 
     // Refresh once a second, but only while Away is actually on screen.
     val screenOn = LocalAnimActive.current
@@ -112,16 +112,22 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
 
     if (picking != 0) {
         TimeDialog(
-            title = if (picking == 1) "Focus starts at" else "Focus ends at",
-            minutes = if (picking == 1) start else end,
+            title = when (picking) { 1 -> "Focus starts at"; 2 -> "Focus ends at"; 3 -> "Lockout starts at"; else -> "Lockout ends at" },
+            minutes = when (picking) { 1 -> start; 2 -> end; 3 -> Prefs.lockFrom; else -> Prefs.lockTo },
             onPick = { m ->
-                if (picking == 1) { start = m; Prefs.startMin = m } else { end = m; Prefs.endMin = m }
+                when (val p = picking) {
+                    1 -> { start = m; Prefs.startMin = m }
+                    2 -> { end = m; Prefs.endMin = m }
+                    else -> loosen = Loosen("Change lockout hours?", "${if (p == 3) "They would start" else "They would end"} at ${fmtTime(m)}.", "Change") {
+                        if (p == 3) Prefs.lockFrom = m else Prefs.lockTo = m
+                    }
+                }
                 TriageListener.syncNow(); picking = 0
             },
             onDismiss = { picking = 0 },
         )
     }
-    if (limitsOff) LimitsOffDialog(onDismiss = { limitsOff = false }) { Prefs.setOn(Feature.DAILY_LIMITS, false); limitsOff = false; rev++ }
+    loosen?.let { LoosenDialog(it) { loosen = null; rev++ } }
 
     val running = Blocking.isFocusOn(now) && focus.on
     val paused = Blocking.isPaused(now)
@@ -142,6 +148,7 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
         val lacks = f.need in missing
         // A child is only usable while every switch above it is on.
         val usable = generateSequence(f.parent) { it.parent }.all { on.getValue(it) }
+        fun turnOff(title: String, text: String) { loosen = Loosen(title, text, "Turn off") { set(false) } }
         when (f) {
             Feature.BLOCK_APPS -> {
                 val n = remember(rev) { Prefs.blocked.count { pkg -> runCatching { ctx.packageManager.getApplicationInfo(pkg, 0) }.isSuccess } }
@@ -164,13 +171,39 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
                     f, isOn, lacks,
                     openLabel = if (n == 0) "Set one from Today" else "$n limit${if (n == 1) "" else "s"} set", onOpen = { onOpenTab(TAB_TODAY) },
                     // Same 30 second wait as loosening a single limit, so this is not a way around it.
-                    onChange = { if (!it && n > 0) limitsOff = true else set(it) },
+                    onChange = { if (!it && n > 0) turnOff("Turn off daily limits?", "Apps over their limit open again. Your limits are kept for when you turn this back on.") else set(it) },
                 )
             }
             Feature.LAUNCH_DELAY -> {
                 val n = remember(rev) { Prefs.delays.count { it.value > 0 } }
-                FeatureRow(f, isOn, lacks, openLabel = if (n == 0) "Choose apps" else "$n app${if (n == 1) "" else "s"} delayed", onOpen = { onOpen(SubPage.DISTRACTING) }, onChange = set)
+                FeatureRow(f, isOn, lacks, openLabel = if (n == 0) "Choose apps" else "$n app${if (n == 1) "" else "s"} paused", onOpen = { onOpen(SubPage.DISTRACTING) }, onChange = {
+                    // With timed windows on, this also holds the daily number of opens.
+                    if (!it && on.getValue(Feature.TIMED_WINDOWS)) turnOff("Turn off launch pauses?", "Timed windows and their daily limit stop too.") else set(it)
+                }) {
+                    TextButton(onClick = {
+                        BlockerService.instance?.previewShield(Prefs.delays.keys.firstOrNull() ?: Prefs.blocked.first())
+                    }, enabled = a11yRunning && (Prefs.delays.isNotEmpty() || Prefs.blocked.isNotEmpty())) { Text("Try it") }
+                }
             }
+            Feature.CHALLENGE -> FeatureRow(f, isOn, false, enabled = usable, onChange = set)
+            Feature.TIMED_WINDOWS -> {
+                val label = remember(rev) { "${Prefs.windowMins} min each, " + if (Prefs.windowCap == 0) "no daily limit" else "${Prefs.windowCap} a day" }
+                FeatureRow(f, isOn, false, enabled = usable, openLabel = label, onOpen = { onOpen(SubPage.WINDOWS) }, onChange = {
+                    if (!it) turnOff("Turn off timed windows?", "Apps that are done for today could open again.") else set(it)
+                })
+            }
+            Feature.LOCKOUT -> FeatureRow(
+                f, isOn, lacks, detail = if (isOn) "Distracting apps stay shut ${fmtTime(Prefs.lockFrom)} to ${fmtTime(Prefs.lockTo)}, with no unlock" else null,
+                onChange = { if (!it) turnOff("Turn off lockout hours?", "Distracting apps open at night again.") else set(it) },
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { picking = 3 }) { Text("From ${fmtTime(Prefs.lockFrom)}") }
+                    FilledTonalButton(onClick = { picking = 4 }) { Text("To ${fmtTime(Prefs.lockTo)}") }
+                }
+            }
+            Feature.BREAKS -> FeatureRow(f, isOn, lacks, openLabel = "Timing and options", onOpen = { onOpen(SubPage.BREAKS) }, onChange = {
+                set(it); BlockerService.instance?.breakTimer()
+            })
             Feature.UNLOCK_PAUSE -> FeatureRow(f, isOn, lacks, onChange = set) {
                 ChoiceChips(listOf("Every unlock", "Only in Focus"), if (Prefs.pauseFocusOnly) 1 else 0) { Prefs.pauseFocusOnly = it == 1; rev++ }
             }
@@ -179,10 +212,10 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
                 ChoiceChips(Tone.entries.map { it.label }, Prefs.tone.ordinal) { Prefs.tone = Tone.entries[it]; rev++ }
             }
             Feature.AI_COMMENTS -> {
-                val signedIn = remember(rev) { Prefs.chatEmail.isNotEmpty() }
+                val signedIn = remember(rev) { Roast.hasAi() }
                 FeatureRow(
                     f, isOn && signedIn, false, enabled = usable,
-                    detail = if (signedIn) null else "Optional. Sign in with ChatGPT, no API key",
+                    detail = if (signedIn) null else "Optional. Sign in with ChatGPT, or use your AI key",
                     openLabel = "Account, name and goals", onOpen = { onOpen(SubPage.COMMENTS) },
                     onChange = { if (it && !signedIn) onOpen(SubPage.COMMENTS) else set(it) },
                 )
@@ -212,6 +245,14 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
                         PermRow("Away has stopped running", "Turn it off and on again in Accessibility, or restart the phone.", action = "Open") { openNeed(ctx, Need.ACCESSIBILITY) }
                     }
                 }
+            }
+        }
+
+        // Both apps would cover the same launch and ask for a break.
+        val old = remember(onScreen, screenOn) { ctx.packageManager.getLaunchIntentForPackage("local.screenbreak.fresh") }
+        if (old != null) Panel {
+            SettingRow("ScreenBreak now lives in Away", "Turn off its shield and breaks, or you will see both") {
+                TextButton(onClick = { safeStart(ctx, old) }) { Text("Open it") }
             }
         }
 
@@ -297,20 +338,6 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
             TextButton(onClick = { safeStart(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }) { Text("Battery settings") }
         }
     }
-}
-
-/** Turning all limits off takes the same 30 second wait as raising one. */
-@Composable
-private fun LimitsOffDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    var wait by remember { mutableIntStateOf(30) }
-    LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait -= 1 } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Turn off daily limits?") },
-        text = { Text("Apps over their limit open again. Your limits are kept for when you turn this back on.") },
-        confirmButton = { TextButton(enabled = wait == 0, onClick = onConfirm) { Text(if (wait > 0) "Turn off in ${wait}s" else "Turn off") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Keep limits") } },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

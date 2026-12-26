@@ -2,6 +2,7 @@ package app.away
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.LinkedHashMap
@@ -93,6 +94,47 @@ Reply with ONLY compact JSON: {"urgent": true|false, "reason": "<at most 8 words
         } finally {
             c?.disconnect()
         }
+    }
+
+    /** Writes one comment with the user's own key. Blocking. Throws with a readable message. */
+    fun write(system: String, content: String): String {
+        val key = Prefs.apiKey
+        val router = Prefs.isOpenRouter
+        val user = JSONObject().put("role", "user").put("content", content)
+        val body = JSONObject().put("max_tokens", 200)
+        if (router) {
+            body.put("model", Prefs.model.ifBlank { "anthropic/claude-haiku-5.5" })
+                .put("reasoning", JSONObject().put("enabled", false))
+                .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(user))
+        } else {
+            body.put("model", Prefs.model.ifBlank { MODEL }).put("thinking", JSONObject().put("type", "disabled"))
+                .put("system", system).put("messages", JSONArray().put(user))
+        }
+        val c = URL(if (router) "https://openrouter.ai/api/v1/chat/completions" else "https://api.anthropic.com/v1/messages")
+            .openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 3000
+            c.readTimeout = 7000
+            c.doOutput = true
+            c.setRequestProperty("content-type", "application/json")
+            if (router) c.setRequestProperty("Authorization", "Bearer $key")
+            else { c.setRequestProperty("x-api-key", key); c.setRequestProperty("anthropic-version", "2023-06-01") }
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            val code = c.responseCode
+            if (code != 200) throw IOException(
+                when (code) {
+                    401 -> "The AI key was rejected"
+                    402 -> "The AI account is out of credit"
+                    400, 404 -> "That AI model could not be used"
+                    429 -> "The AI provider is rate limiting"
+                    else -> "AI provider error $code"
+                },
+            )
+            val root = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            if (router) return root.getJSONArray("choices").getJSONObject(0).getJSONObject("message").optString("content")
+            val blocks = root.getJSONArray("content")
+            return (0 until blocks.length()).map { blocks.getJSONObject(it) }.firstOrNull { it.optString("type") == "text" }?.getString("text").orEmpty()
+        } finally { c.disconnect() }
     }
 
     /** Returns null on any failure (timeout, no network, bad JSON, cap reached). */

@@ -10,7 +10,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Daily counters for the weekly stats card, stored per calendar day for the last three weeks.
+ * Daily counters for the weekly stats card, stored per calendar day for the last month.
  * Written by BlockerService as things happen; nothing leaves the phone.
  */
 object Stats {
@@ -27,6 +27,10 @@ object Stats {
         val blocked: Int,
         /** Times the phone was unlocked. */
         val pickups: Int,
+        /** Screen breaks finished, skipped and snoozed. */
+        val breaksDone: Int = 0,
+        val breaksSkipped: Int = 0,
+        val breaksSnoozed: Int = 0,
     )
 
     fun init(ctx: Context) {
@@ -44,8 +48,8 @@ object Stats {
         val d = days.optJSONObject(k) ?: JSONObject()
         change(d)
         days.put(k, d)
-        // Keep three weeks; yyyyMMdd keys sort as dates.
-        val oldest = key(now - 21L * 24 * 60 * 60_000)
+        // Keep a month; yyyyMMdd keys sort as dates.
+        val oldest = key(now - 31L * 24 * 60 * 60_000)
         days.keys().asSequence().toList().filter { it < oldest }.forEach { days.remove(it) }
         sp.edit().putString("days", days.toString()).apply()
         version.intValue++
@@ -57,6 +61,13 @@ object Stats {
     fun recordBlocked(now: Long) = update(now) { d -> d.put("blocked", d.optInt("blocked") + 1) }
 
     fun recordPickup(now: Long) = update(now) { d -> d.put("pickups", d.optInt("pickups") + 1) }
+
+    fun recordBreak(now: Long, done: Boolean) {
+        update(now) { d -> (if (done) "breaksDone" else "breaksSkipped").let { d.put(it, d.optInt(it) + 1) } }
+        Prefs.breakRun = if (done) Prefs.breakRun + 1 else 0
+    }
+
+    fun recordSnooze(now: Long) = update(now) { d -> d.put("breaksSnoozed", d.optInt("breaksSnoozed") + 1) }
 
     /** The last [n] calendar days, oldest first, today last. Days with no data are zero. */
     fun lastDays(n: Int, now: Long = System.currentTimeMillis()): List<Day> {
@@ -70,7 +81,7 @@ object Stats {
             val start = cal.timeInMillis
             val d = days.optJSONObject(key(start)) ?: JSONObject()
             cal.add(Calendar.DAY_OF_YEAR, 1)
-            Day(start, d.optInt("opens"), d.optInt("blocked"), d.optInt("pickups"))
+            Day(start, d.optInt("opens"), d.optInt("blocked"), d.optInt("pickups"), d.optInt("breaksDone"), d.optInt("breaksSkipped"), d.optInt("breaksSnoozed"))
         }
     }
 }

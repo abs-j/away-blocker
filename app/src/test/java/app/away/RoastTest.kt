@@ -66,4 +66,22 @@ class RoastTest {
     @Test fun roastFallsBackBeforeTheCountdownEnds() {
         DelayRules.STEPS.filter { it > 0 }.forEach { assertTrue(DelayRules.roastWaitMs(it) < it * 1000L) }
     }
+
+    @Test fun roastKnowsAboutOpensAndWindows() {
+        val f = facts().copy(opens = 14, awayMs = 4 * min, window = RoastFacts.Window(10, 2, timeUp = false, streak = 3))
+        val s = f.describe()
+        listOf("YouTube opened 14 times today", "Last left YouTube: 4 minutes ago", "used today: 2").forEach { assertTrue("$it in\n$s", it in s) }
+        val up = f.copy(window = RoastFacts.Window(10, 2, timeUp = true, streak = 3)).describe()
+        assertTrue("10-minute window in YouTube just ran out" in up && "Last left" !in up)
+    }
+
+    @Test fun shieldAlwaysHasALine() {
+        val f = facts().copy(opens = 14, awayMs = 4 * min)
+        Tone.entries.forEach { t -> assertTrue(ShieldLines.options(f, t).isNotEmpty()) }
+        assertTrue(ShieldLines.options(facts().copy(apps = emptyList(), week = emptyList()), Tone.MIX).isNotEmpty())
+        val lines = ShieldLines.options(f, Tone.MIX)
+        assertTrue(lines.any { "open number 14" in it } && lines.any { "4 minutes ago" in it })
+        lines.forEach { assertTrue(it, it.first().isUpperCase() || it.first().isDigit()) }
+        assertTrue(ShieldLines.options(facts(app = null), Tone.MIX).isEmpty())
+    }
 }

@@ -111,7 +111,7 @@ object Apps {
 
     /** Apps the launcher may show right now: not hidden, not blocked while blocking is active, not over a daily limit. */
     fun visible(all: List<AppEntry>): List<AppEntry> {
-        val blockNow = Blocking.isActive() && !Blocking.isPaused()
+        val blockNow = Blocking.isLockedOut() || (Blocking.isActive() && !Blocking.isPaused())
         // An app past its daily limit is blocked until midnight, so it also leaves home and search.
         // Only apps that have a limit are checked, so the usage lookup is skipped for the rest.
         val now = System.currentTimeMillis()
@@ -249,7 +249,7 @@ fun LauncherRoot(resumeRev: Int) {
     var drawer by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
-    var pending by remember { mutableStateOf<Pair<AppEntry, Int>?>(null) }
+    var pending by remember { mutableStateOf<Pair<String, GateRules.State>?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -307,8 +307,8 @@ fun LauncherRoot(resumeRev: Int) {
         // Count down first and start the app after, so it never shows early.
         if (BlockerService.instance?.delayBeforeLaunch(app.pkg) == true) return
         // This one only covers the case where the service is not running.
-        val d = if (BlockerService.instance != null) 0 else Prefs.delayFor(app.pkg)
-        if (d > 0) pending = app to d else Apps.launch(ctx, app.pkg)
+        val state = if (BlockerService.instance != null) null else Gate.state(app.pkg, 0L, System.currentTimeMillis())
+        if (state != null) pending = app.pkg to state else Apps.launch(ctx, app.pkg)
     }
 
     fun swipeApp(pkg: String, fallback: Intent) {
@@ -469,36 +469,18 @@ fun LauncherRoot(resumeRev: Int) {
             )
         }
 
-        pending?.let { (app, secs) ->
-            LaunchedEffect(app.pkg, secs) {
-                delay(1000)
-                if (secs <= 1) {
-                    pending = null
-                    Apps.launch(ctx, app.pkg)
-                } else {
-                    pending = app to secs - 1
-                }
-            }
+        pending?.let { (pkg, state) ->
             BackHandler { pending = null }
-            CompositionLocalProvider(LocalInk provides Color.White) {
-            AnimatedVisibility(visible = true, enter = fadeIn(tween(200))) {
-                Column(
-                    Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { } },
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("Opening ${Apps.displayName(app, renames)}", fontSize = 22.sp)
-                    AnimatedContent(
-                        targetState = secs,
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-                        label = "countdown",
-                    ) { s ->
-                        Text("$s", fontSize = 72.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(vertical = 16.dp))
-                    }
-                    TextButton(onClick = { pending = null }) { Text("Never mind", color = Color.White, fontSize = 18.sp) }
-                }
-            }
-            }
+            androidx.compose.ui.viewinterop.AndroidView(
+                factory = {
+                    ShieldView.forApp(
+                        it, pkg, state, timeUp = false,
+                        onStop = { Gate.stopped(false); pending = null },
+                        onProceed = { Gate.proceed(pkg, false, System.currentTimeMillis()); pending = null; Apps.launch(ctx, pkg) },
+                    )
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
     }

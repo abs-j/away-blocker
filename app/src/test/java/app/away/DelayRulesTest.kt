@@ -10,7 +10,7 @@ class DelayRulesTest {
         var s = 0
         val seen = mutableListOf<Int>()
         repeat(DelayRules.STEPS.size) { s = DelayRules.next(s); seen += s }
-        assertEquals(listOf(5, 10, 15, 30, 0), seen)
+        assertEquals(listOf(5, 10, 15, 30, 60, 120, 0), seen)
     }
 
     @Test fun unknownValueResetsToOff() = assertEquals(0, DelayRules.next(7))

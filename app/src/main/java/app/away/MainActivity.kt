@@ -127,7 +127,7 @@ const val TAB_FOCUS = 1
 const val TAB_DIGEST = 2
 
 /** Pages opened from a row on the Focus tab. */
-enum class SubPage { DISTRACTING, TRIAGE, COMMENTS }
+enum class SubPage { DISTRACTING, TRIAGE, COMMENTS, WINDOWS, BREAKS }
 
 private data class Tab(val label: String, val on: ImageVector, val off: ImageVector)
 
@@ -193,6 +193,8 @@ fun App(startTab: Int = 0, onRunSetup: () -> Unit = {}) {
                         SubPage.DISTRACTING -> AppsScreen()
                         SubPage.TRIAGE -> TriageScreen()
                         SubPage.COMMENTS -> CommentsScreen()
+                        SubPage.WINDOWS -> WindowsScreen()
+                        SubPage.BREAKS -> BreaksScreen()
                     }
                 }
             }
@@ -239,6 +241,8 @@ fun AppsScreen() {
                     .toggleable(on, role = Role.Checkbox) {
                         blocked = if (on) blocked - app.pkg else blocked + app.pkg
                         Prefs.blocked = blocked
+                        // A newly chosen app gets the usual pause. One you switched off yourself stays off while the page is open.
+                        if (!on && app.pkg !in initial && app.pkg !in delays) { Prefs.setDelay(app.pkg, DelayRules.DEFAULT_SECS); delays = Prefs.delays }
                     }
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -263,7 +267,7 @@ fun AppsScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePad) {
         item {
             val count = apps.count { it.pkg in blocked }
-            PageHeader("Distracting apps", "$count chosen. Blocked while Focus is on. Tap Delay to add a short wait the rest of the time.")
+            PageHeader("Distracting apps", "$count chosen. Blocked while Focus is on. The rest of the time they open after a pause. Tap Delay to change it.")
         }
         item {
             OutlinedTextField(
@@ -645,11 +649,11 @@ fun LauncherSettingsScreen() {
         item {
             Panel {
                 if (delays.isNotEmpty() && !Prefs.isOn(Feature.LAUNCH_DELAY)) Hint("Launch delay is off on the Focus tab, so these are paused.")
-                if (delays.isEmpty()) Hint("A countdown before an app opens. None set.")
+                if (delays.isEmpty()) Hint("A pause before an app opens. None set.")
                 delays.forEach { (pkg, secs) ->
                     SettingRow(name(pkg)) {
                         TextButton(onClick = {
-                            val next = when (secs) { 5 -> 10; 10 -> 15; 15 -> 30; else -> 5 }
+                            val next = DelayRules.next(secs).takeIf { it > 0 } ?: DelayRules.DEFAULT_SECS
                             edit { Prefs.setDelay(pkg, next) }
                         }) { Text("${secs}s") }
                         IconButton(onClick = { edit { Prefs.setDelay(pkg, 0) } }) { Icon(Icons.Outlined.Close, "Remove delay for ${name(pkg)}") }

@@ -7,10 +7,11 @@ enum class Need(val label: String) {
     USAGE("Usage access"),
 }
 
-/** Where a feature sits on the Focus tab: only while Focus runs, all day, or feedback about screen time. */
+/** Where a feature sits on the Focus tab: only while Focus runs, all day, breaks, or feedback about screen time. */
 enum class FeatureGroup(val title: String) {
     FOCUS("While Focus is on"),
     ALWAYS("All day"),
+    BREAKS("Breaks"),
     FEEDBACK("Screen time"),
 }
 
@@ -35,13 +36,18 @@ enum class Feature(
     AI_TRIAGE("triageEnabled", FeatureGroup.FOCUS, "AI triage", "AI judges what the built-in rules miss", null, default = false, parent = URGENT_ALERTS),
 
     DAILY_LIMITS("featLimits", FeatureGroup.ALWAYS, "Daily limits", "Blocks an app until midnight at its limit", Need.USAGE),
-    LAUNCH_DELAY("featDelay", FeatureGroup.ALWAYS, "Launch delay", "A short wait before chosen apps open", Need.ACCESSIBILITY),
+    LAUNCH_DELAY("featDelay", FeatureGroup.ALWAYS, "Launch delay", "A pause and a roast before chosen apps open", Need.ACCESSIBILITY),
+    CHALLENGE("featChallenge", FeatureGroup.ALWAYS, "Challenge", "Solve a small puzzle to get in", Need.ACCESSIBILITY, parent = LAUNCH_DELAY),
+    TIMED_WINDOWS("featWindows", FeatureGroup.ALWAYS, "Timed windows", "Each open lasts a set time, then the pause returns", Need.ACCESSIBILITY, parent = LAUNCH_DELAY),
+    LOCKOUT("featLockout", FeatureGroup.ALWAYS, "Lockout hours", "Distracting apps stay shut, with no unlock", Need.ACCESSIBILITY, default = false),
     UNLOCK_PAUSE("featUnlockPause", FeatureGroup.ALWAYS, "Unlock pause", "5 seconds to think after you unlock", Need.ACCESSIBILITY),
+
+    BREAKS("featBreaks", FeatureGroup.BREAKS, "Screen breaks", "Rest your eyes, breathe and move every 20 minutes", Need.ACCESSIBILITY, default = false),
 
     HOME_TIME("featHomeTime", FeatureGroup.FEEDBACK, "Show on home screen", "Today's total under the clock", Need.USAGE),
     LOCK_TIME("featLockTime", FeatureGroup.FEEDBACK, "Show on lock screen", "Today's total. App names are never shown", Need.USAGE),
     COMMENTS("featComments", FeatureGroup.FEEDBACK, "Comments", "A roast or some encouragement under the total", Need.USAGE),
-    AI_COMMENTS("featAiComments", FeatureGroup.FEEDBACK, "Written by ChatGPT", "Personal lines from your own ChatGPT plan", null, default = false, parent = COMMENTS),
+    AI_COMMENTS("featAiComments", FeatureGroup.FEEDBACK, "Written by ChatGPT", "Personal lines from your ChatGPT plan or AI key", null, default = false, parent = COMMENTS),
     ;
 
     companion object {

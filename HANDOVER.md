@@ -1,6 +1,27 @@
 # Handover
 
-Updated 25 December 2026. Merged into `main` from `claude/chatgpt-roasts`, including `feat/today-screen-time-and-feature-toggles`.
+Updated 26 December 2026. Current work is on `claude/merge-screenbreak`, not merged into `main` and not installed on the phone.
+
+## Current objective: ScreenBreak merged into Away (1.1.0)
+Away is the one place for launch delays, every ScreenBreak Android feature lives here, and every full-screen pause looks like ScreenBreak's Be present shield. Behaviour is in SPEC.md sections 8 to 11.
+
+Decisions:
+- This reverses the earlier plan to keep the shield in ScreenBreak and remove delays from Away. The ScreenBreak Mac app is not affected.
+- Breaks run inside the accessibility service, so no overlay permission, foreground service or boot receiver is needed.
+- The distracting apps list is the shield list. ScreenBreak's per-app list, settings, points and history are not imported.
+- Challenge and timed windows are on by default, as in ScreenBreak. Lockout hours and breaks are off.
+- The app no longer opens by itself when the wait ends; you tap Continue.
+
+Verified: `./gradlew testDebugUnitTest assembleDebug assembleRelease`, 103 tests pass, including ScreenBreak's own checks ported. Shield, challenge, break, blocked and unlock screens rendered to images off-device and compared by eye.
+
+Not verified: anything on a phone (none was connected). Check first: the shield from home, Recents and a notification; the time-up banner and shield; music pausing and resuming; breaks during a call and with the camera; hold to skip; settings pages.
+
+Known limits: time spent on the shield counts as time in the app, and unticking a distracting app during lockout or Focus lets it open.
+
+Next: connect the phone, install the release build as an update, then turn off Be present and breaks in ScreenBreak there (Away shows a reminder while it is installed). Life Journal reads breaks from ScreenBreak's provider and needs a small change to read `app.away.breaks`.
+
+# Earlier work
+Merged into `main` from `claude/chatgpt-roasts`, including `feat/today-screen-time-and-feature-toggles`.
 
 ## Objective
 Make usage and focus settings easier to reach, understand and switch on or off. Replace time away with today's screen time plus a roast or encouragement.

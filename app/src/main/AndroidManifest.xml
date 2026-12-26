@@ -71,5 +71,12 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!-- Break counts for Life Journal. The provider itself checks who is asking. -->
+        <provider
+            android:name=".BreaksProvider"
+            android:authorities="app.away.breaks"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

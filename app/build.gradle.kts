@@ -13,8 +13,8 @@ android {
         applicationId = "app.away"
         minSdk = 29
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.0.0"
+        versionCode = 110
+        versionName = "1.1.0"
     }
     // Release signing comes from keystore.properties (never committed). Without it, the release
     // build is unsigned and only the debug build installs.

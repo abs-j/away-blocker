@@ -42,9 +42,15 @@ object UsageTracker {
     /** Foreground milliseconds per package between [from] and [to]. */
     fun usage(ctx: Context, from: Long, to: Long): Map<String, Long> {
         if (!hasAccess(ctx)) return emptyMap()
-        val usm = ctx.getSystemService(UsageStatsManager::class.java)
-        val events = runCatching { usm.queryEvents(from, to) }.getOrNull() ?: return emptyMap()
-        val skip = ignored(ctx)
+        return UsageMath.total(events(ctx, from, to), ignored(ctx), to)
+    }
+
+    /** How often [pkg] was opened today, and how long it had been left alone before this visit. */
+    fun visits(ctx: Context, pkg: String, now: Long): UsageMath.Visits =
+        if (hasAccess(ctx)) UsageMath.visits(events(ctx, dayStart(now), now), pkg, now) else UsageMath.Visits(1, null)
+
+    private fun events(ctx: Context, from: Long, to: Long): List<UsageMath.Ev> {
+        val events = runCatching { ctx.getSystemService(UsageStatsManager::class.java).queryEvents(from, to) }.getOrNull() ?: return emptyList()
         val list = ArrayList<UsageMath.Ev>()
         val e = UsageEvents.Event()
         while (events.hasNextEvent()) {
@@ -57,7 +63,24 @@ object UsageTracker {
             }
             list += UsageMath.Ev(pkg, e.className ?: "", kind, e.timeStamp)
         }
-        return UsageMath.total(list, skip, to)
+        return list
+    }
+
+    /**
+     * Minutes so far today and by this time yesterday, read in the background and handed over on the main thread.
+     * For one app, or for every app that can be opened from a launcher when [pkg] is null.
+     */
+    fun pace(ctx: Context, pkg: String?, done: (today: Int, yesterday: Int) -> Unit) {
+        val c = ctx.applicationContext
+        worker.execute {
+            val now = System.currentTimeMillis()
+            val start = dayStart(now, 1)
+            val open = if (pkg != null) setOf(pkg) else Apps.cache.map { it.pkg }.toSet()
+            fun mins(m: Map<String, Long>) = (m.filterKeys { it in open }.values.sum() / 60_000).toInt()
+            val a = mins(today(c, now))
+            val b = mins(usage(c, start, start + (now - dayStart(now))))
+            android.os.Handler(android.os.Looper.getMainLooper()).post { done(a, b) }
+        }
     }
 
     fun today(ctx: Context, now: Long = System.currentTimeMillis()) = usage(ctx, dayStart(now), now)
@@ -189,6 +212,27 @@ object UsageMath {
         // Still in the foreground right now.
         since.keys.toList().forEach { close(it, to) }
         return totals
+    }
+
+    /** Opens today including the one happening now, and the time away before it (null for the first). */
+    data class Visits(val opens: Int, val awayMs: Long?)
+
+    /** Coming back within [same] without another app in between is the same visit, such as a screen change. */
+    fun visits(events: List<Ev>, pkg: String, now: Long, same: Long = 30_000L): Visits {
+        var opens = 0
+        var away: Long? = null
+        var left: Long? = null
+        var other = true
+        for (e in events) {
+            if (e.pkg != pkg) { if (e.kind == Kind.RESUME) other = true; continue }
+            if (e.kind == Kind.PAUSE) { left = e.time; continue }
+            val gap = left?.let { e.time - it }
+            if (other || (gap ?: 0L) > same) { opens++; away = gap }
+            other = false
+            left = null
+        }
+        // Not in front, so the shield is up before the app has started.
+        return if (opens == 0) Visits(1, null) else if (left != null) Visits(opens + 1, now - left) else Visits(opens, away)
     }
 }
 

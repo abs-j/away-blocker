@@ -47,8 +47,11 @@ object Prefs {
         "com.reddit.frontpage",
         "com.snapchat.android",
         "com.facebook.katana",
+        "com.instagram.barcelona",
+        "app.revanced.android.youtube",
     )
 
+    @Synchronized
     fun init(ctx: Context) {
         if (::sp.isInitialized) return
         val app = ctx.applicationContext
@@ -57,6 +60,7 @@ object Prefs {
         migrateToFocus()
         migrateFocusChoices()
         migrateUnlockPause()
+        if (!sp.getBoolean("shieldMigrated", false) && onboardedKnown) addDefaultDelays()
         Stats.init(app)
         UsageTracker.init(app)
     }
@@ -106,6 +110,73 @@ object Prefs {
         sp.edit().putBoolean(Feature.UNLOCK_PAUSE.key, old != 0).putBoolean("pauseFocusOnly", old == 2).apply()
     }
 
+    /**
+     * Away became the one place for launch delays when ScreenBreak's shield moved in. If none were set, every
+     * installed distracting app gets the default. Runs once: on update, or when first-run setup ends.
+     */
+    fun addDefaultDelays() {
+        if (sp.getBoolean("shieldMigrated", false)) return
+        if (delays.isEmpty()) {
+            delays = blocked.filter { appCtx.packageManager.getLaunchIntentForPackage(it) != null }.associateWith { DelayRules.DEFAULT_SECS }
+        }
+        sp.edit().putBoolean("shieldMigrated", true).apply()
+    }
+
+    // Timed windows: how long one open lasts, how many a day, and which are running.
+    var windowMins: Int
+        get() = sp.getInt("windowMins", 10)
+        set(v) = sp.edit().putInt("windowMins", v).apply()
+
+    /** Windows per app each day. 0 means no limit. */
+    var windowCap: Int
+        get() = sp.getInt("windowCap", 5)
+        set(v) = sp.edit().putInt("windowCap", v).apply()
+
+    fun windowUntil(pkg: String): Long = getMap("windowUntil")[pkg]?.toLongOrNull() ?: 0L
+
+    fun windowsUsed(pkg: String): Int =
+        if (sp.getString("windowsDay", "") == today()) getMap("windowsUsed")[pkg]?.toIntOrNull() ?: 0 else 0
+
+    @Synchronized
+    fun openWindow(pkg: String, until: Long) {
+        val used = if (sp.getString("windowsDay", "") == today()) getMap("windowsUsed") else emptyMap()
+        putMap("windowsUsed", used + (pkg to "${(used[pkg]?.toIntOrNull() ?: 0) + 1}"))
+        putMap("windowUntil", getMap("windowUntil") + (pkg to "$until"))
+        sp.edit().putString("windowsDay", today()).apply()
+    }
+
+    var score: Score
+        get() = Score(sp.getInt("xp", 0), sp.getInt("stopStreak", 0))
+        set(v) = sp.edit().putInt("xp", v.xp).putInt("stopStreak", v.streak).apply()
+
+    /** Lockout hours, in minutes after midnight. */
+    var lockFrom: Int
+        get() = sp.getInt("lockFrom", 22 * 60)
+        set(v) = sp.edit().putInt("lockFrom", v).apply()
+
+    var lockTo: Int
+        get() = sp.getInt("lockTo", 7 * 60)
+        set(v) = sp.edit().putInt("lockTo", v).apply()
+
+    // Breaks
+    fun breakValue(s: BreakSetting): Int = sp.getInt(s.key, s.default).coerceIn(s.range)
+    fun setBreakValue(s: BreakSetting, v: Int) = sp.edit().putInt(s.key, v.coerceIn(s.range)).apply()
+    fun breakOn(o: BreakOption): Boolean = bool(o.key, o.default)
+    fun setBreakOn(o: BreakOption, v: Boolean) = putBool(o.key, v)
+    var chimeVolume: Int
+        get() = sp.getInt("chimeVolume", 50)
+        set(v) = sp.edit().putInt("chimeVolume", v).apply()
+
+    /** Breaks finished in a row. */
+    var breakRun: Int
+        get() = sp.getInt("breakRun", 0)
+        set(v) = sp.edit().putInt("breakRun", v).apply()
+
+    /** Comments may use the AI triage key while signed out of ChatGPT. Off until it is chosen. */
+    var commentsWithKey: Boolean
+        get() = bool("commentsWithKey", false)
+        set(v) = putBool("commentsWithKey", v)
+
     /** Whether a feature is switched on. See [Feature] for the full list. */
     fun isOn(f: Feature): Boolean = bool(f.key, f.default)
     fun setOn(f: Feature, v: Boolean) = putBool(f.key, v)
@@ -126,7 +197,7 @@ object Prefs {
     /** True once first-run setup has been finished. */
     var onboarded: Boolean
         get() = bool("onboarded", false)
-        set(v) = putBool("onboarded", v)
+        set(v) { putBool("onboarded", v); if (v) addDefaultDelays() }
 
     /** False until onboarding has been completed or reset at least once (distinguishes upgrades). */
     val onboardedKnown: Boolean get() = sp.contains("onboarded")
@@ -452,11 +523,15 @@ object Blocking {
     /** True when Focus is on and inside its schedule (if any). */
     fun isFocusOn(now: Long = System.currentTimeMillis()): Boolean {
         if (!Prefs.enabled) return false
-        if (!Prefs.scheduleEnabled) return true
-        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
-        val m = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
-        return inWindow(m, Prefs.startMin, Prefs.endMin)
+        return !Prefs.scheduleEnabled || inWindow(minute(now), Prefs.startMin, Prefs.endMin)
     }
+
+    private fun minute(now: Long): Int = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        .let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) }
+
+    /** Inside lockout hours. Separate from Focus: it needs no switch, and the unlock does not pause it. */
+    fun isLockedOut(now: Long = System.currentTimeMillis()): Boolean =
+        Prefs.isOn(Feature.LOCKOUT) && inWindow(minute(now), Prefs.lockFrom, Prefs.lockTo)
 
     /** Whether [minute] (of the day) falls in the schedule from [start] up to but not including [end]; end may wrap past midnight. */
     fun inWindow(minute: Int, start: Int, end: Int): Boolean =
@@ -472,7 +547,15 @@ object Blocking {
 
     fun shouldBlock(pkg: String?, now: Long = System.currentTimeMillis()): Boolean =
         pkg != null && !UsageTracker.isNeverBlock(pkg) &&
-            ((pkg in Prefs.blocked && isActive(now) && !isPaused(now)) || UsageTracker.overLimit(pkg, now))
+            ((pkg in Prefs.blocked && (isLockedOut(now) || (isActive(now) && !isPaused(now)))) || UsageTracker.overLimit(pkg, now))
+
+    /** Why [pkg] is shut, for the blocked screen. */
+    fun reason(pkg: String, now: Long = System.currentTimeMillis()): String = when {
+        pkg in Prefs.blocked && isLockedOut(now) -> "Locked until ${fmtTime(Prefs.lockTo)}."
+        UsageTracker.overLimit(pkg, now) -> "That's today's limit. It opens again at midnight."
+        Prefs.scheduleEnabled -> "Focus is on until ${fmtTime(Prefs.endMin)}."
+        else -> "Focus is on."
+    }
 
     fun formatDuration(ms: Long): String {
         val h = ms / 3_600_000
