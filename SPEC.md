@@ -65,7 +65,7 @@
 - On every unlock, or only while Focus is running. Not shown during calls.
 
 ## 9. Launch delay and the shield
-- Away is the one place for launch delays. On update, and at the end of setup, every installed distracting app gets the 5 s default if no app had a delay. Newly chosen apps get it too.
+- Away is the one place for launch delays. On update, and at the end of setup, every installed distracting app without a delay gets the 5 s default, once. Newly chosen apps get it too.
 - Each app can have a delay (off/5/10/15/30/60/120 s), set from the Distracting apps page or by long-pressing an app in the launcher.
 - One look for every full-screen pause (`ShieldView`): solid indigo, status line, headline, a dot per minute, a sentence, a solid button for the way out and a quiet one to go on. Dots past yesterday's pace are pink; minutes not reached yet are faint. Used by the launch delay, unlock pause, blocked and closing covers, and breaks.
 - A hard block always wins. Otherwise, opening the app by any route shows the shield. The app opens only when you tap Continue, never by itself. From Away's home screen the app is only started then. On other routes it is already running, so it is covered at once, its sound is paused, and leaving (Close, Home, Recents, locking) closes it and removes it from Recents. Going to another app or taking a call only drops the shield. Left alone for 3 minutes, it goes Home.

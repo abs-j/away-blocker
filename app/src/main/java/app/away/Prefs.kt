@@ -60,7 +60,7 @@ object Prefs {
         migrateToFocus()
         migrateFocusChoices()
         migrateUnlockPause()
-        if (!sp.getBoolean("shieldMigrated", false) && onboardedKnown) addDefaultDelays()
+        if (!sp.getBoolean("delaysDefaulted", false) && onboardedKnown) addDefaultDelays()
         Stats.init(app)
         UsageTracker.init(app)
     }
@@ -111,15 +111,14 @@ object Prefs {
     }
 
     /**
-     * Away became the one place for launch delays when ScreenBreak's shield moved in. If none were set, every
-     * installed distracting app gets the default. Runs once: on update, or when first-run setup ends.
+     * Away became the one place for launch delays when ScreenBreak's shield moved in. Every installed
+     * distracting app without one gets the default. Runs once: on update, or when first-run setup ends.
      */
     fun addDefaultDelays() {
-        if (sp.getBoolean("shieldMigrated", false)) return
-        if (delays.isEmpty()) {
-            delays = blocked.filter { appCtx.packageManager.getLaunchIntentForPackage(it) != null }.associateWith { DelayRules.DEFAULT_SECS }
-        }
-        sp.edit().putBoolean("shieldMigrated", true).apply()
+        if (sp.getBoolean("delaysDefaulted", false)) return
+        val installed = blocked.filter { appCtx.packageManager.getLaunchIntentForPackage(it) != null }
+        delays = installed.associateWith { DelayRules.DEFAULT_SECS } + delays
+        sp.edit().putBoolean("delaysDefaulted", true).apply()
     }
 
     // Timed windows: how long one open lasts, how many a day, and which are running.
