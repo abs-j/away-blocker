@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -180,9 +181,12 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
                     // With timed windows on, this also holds the daily number of opens.
                     if (!it && on.getValue(Feature.TIMED_WINDOWS)) turnOff("Turn off launch pauses?", "Timed windows and their daily limit stop too.") else set(it)
                 }) {
-                    TextButton(onClick = {
-                        BlockerService.instance?.previewShield(Prefs.delays.keys.firstOrNull() ?: Prefs.blocked.first())
-                    }, enabled = a11yRunning && (Prefs.delays.isNotEmpty() || Prefs.blocked.isNotEmpty())) { Text("Try it") }
+                    val sample = Prefs.delays.keys.firstOrNull() ?: Prefs.blocked.firstOrNull()
+                    if (a11yRunning && sample != null) Text(
+                        "Try it  ›",
+                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { BlockerService.instance?.previewShield(sample) }.padding(vertical = 10.dp),
+                        style = MaterialTheme.typography.labelLarge, color = cs.primary,
+                    )
                 }
             }
             Feature.CHALLENGE -> FeatureRow(f, isOn, false, enabled = usable, onChange = set)

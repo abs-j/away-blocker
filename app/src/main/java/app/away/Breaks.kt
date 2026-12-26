@@ -243,7 +243,8 @@ class BreakTimer(
         last = now
         demo?.let {
             val left = (demoUntil - now) / 1000.0
-            if (left <= 0 || busy || off || c.resting || c.warning(lead)) demo = null
+            if (busy || off || c.resting || c.warning(lead) || (left <= 0 && it.resting)) demo = null
+            else if (left <= 0) { it.start(); demoUntil = now + 5000; chime() }
             else it.advance(it.left - left, active = true, busy = left > it.left)
         }
         if (was != c.resting) { chime(); touched = now }

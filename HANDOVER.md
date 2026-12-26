@@ -14,15 +14,24 @@ Decisions:
 
 Verified: `./gradlew testDebugUnitTest assembleDebug assembleRelease`, 103 tests pass, including ScreenBreak's own checks ported. Shield, challenge, break, blocked and unlock screens rendered to images off-device and compared by eye.
 
-Installed on the S23 as an update (debug build): settings kept, service running, no crash. The phone was locked, so no new screen has been seen or used on it.
+Verified on the S23 (26 December 2026, debug build installed as an update, settings kept, no crash), with Prime Video:
+- Shield on a direct start with a ChatGPT roast within 2 seconds, then two puzzles solved, then the app.
+- Leaving and coming back inside a window is free. Banner in the last 30 seconds, time-up shield, Close goes Home, 10 points and a streak of 1.
+- Breaks: preview countdown, a real break, breathing, a short hold does nothing, a full hold skips, the hold grows by a second after a skip.
+- Focus, Timed windows and Screen breaks pages.
+- ScreenBreak's shield covers Away's when both watch an app (seen on Instagram), so it has to be turned off there.
 
-Not verified, check first on the phone: the shield from home, Recents and a notification; the time-up banner and shield; music pausing and resuming; breaks during a call and with the camera; hold to skip; settings pages.
+Not on the phone yet: the last build, where a break preview goes on to a 5 second sample, and "Try it" and "Pause for" are laid out better. **Timed windows on the phone were left at 1 minute by testing; put them back to 10.**
+
+Not verified: from Away's home search, Recents and a notification; music pausing and resuming; breaks during a call and with the camera; snooze; lockout hours; unlock pause.
+
+When testing over adb, run the steps as one script on the phone and check the screen before each tap. Away reopens on the tab it is given, not on the last page.
 
 Known limits: time spent on the shield counts as time in the app, and unticking a distracting app during lockout or Focus lets it open.
 
 The S23 has the debug build, signed with this Mac's debug key. The release build cannot update it: that would need an uninstall, which erases settings.
 
-Next: try it on the unlocked phone, then turn off Be present and breaks in ScreenBreak there (Away shows a reminder while it is installed). Life Journal reads breaks from ScreenBreak's provider and needs a small change to read `app.away.breaks`.
+Next: install the last build, then turn off Be present and breaks in ScreenBreak there (Away shows a reminder while it is installed). Life Journal reads breaks from ScreenBreak's provider and needs a small change to read `app.away.breaks`.
 
 # Earlier work
 Merged into `main` from `claude/chatgpt-roasts`, including `feat/today-screen-time-and-feature-toggles`.

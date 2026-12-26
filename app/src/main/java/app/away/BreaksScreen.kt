@@ -138,9 +138,10 @@ fun BreaksScreen() {
                     FilledTonalButton(onClick = { timer { it.test() } }) { Text("Try it") }
                     TextButton(onClick = { timer { it.restart() } }) { Text("Start over") }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    if (!paused) Text("Pause for", style = MaterialTheme.typography.bodyMedium)
                     if (paused) TextButton(onClick = { timer { it.pause(0); null } }) { Text("Resume breaks") }
-                    else listOf(15, 30, 60).forEach { m -> TextButton(onClick = { timer { it.pause(m); null } }) { Text("Pause $m min") } }
+                    else listOf(15, 30, 60).forEach { m -> TextButton(onClick = { timer { it.pause(m); null } }) { Text("$m min") } }
                 }
                 Text(
                     "Today: ${today.breaksDone} done, ${today.breaksSkipped} skipped. ${Prefs.breakRun} in a row.",
