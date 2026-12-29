@@ -21,7 +21,7 @@ Verified on the S23 (26 December 2026, debug build installed as an update, setti
 - Focus, Timed windows and Screen breaks pages.
 - ScreenBreak's shield covers Away's when both watch an app (seen on Instagram), so it has to be turned off there.
 
-Not on the phone yet: the last build, where a break preview goes on to a 5 second sample, and "Try it" and "Pause for" are laid out better. **Timed windows on the phone were left at 1 minute by testing; put them back to 10.**
+Not on the phone yet: the last build, where a break preview goes on to a 5 second sample, and "Try it" and "Pause for" are laid out better. Timed windows on the phone are on at 10 minutes, 5 a day (checked 29 December 2026).
 
 Not verified: from Away's home search, Recents and a notification; music pausing and resuming; breaks during a call and with the camera; snooze; lockout hours; unlock pause.
 
