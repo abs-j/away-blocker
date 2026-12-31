@@ -118,7 +118,7 @@ fun CommentsScreen() {
         Text(
             "Each line sends OpenAI, or your key's provider, your name and goals, the time and date, total phone time and pickups, and the minutes for your distracting apps " +
                 "and the app you are opening, for today and the last 7 days. A roast adds how often you opened that app today, when you last left it, " +
-                "and your timed windows. Private apps and all other apps are never named. " +
+                "and the challenges you solved. Private apps and all other apps are never named. " +
                 "The lock screen always uses the built-in lines.",
             Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
             style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,

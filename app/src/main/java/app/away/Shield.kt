@@ -8,17 +8,13 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.ClipDrawable
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.LinearInterpolator
@@ -27,14 +23,12 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
-/** Colours of every full-screen pause: launch delay, unlock pause, blocked, and breaks. */
+/** Colours of every full-screen pause: challenge, launch delay, unlock pause and blocked. */
 object ShieldColors {
     const val INDIGO = 0xFF2B2A6B.toInt()
     const val LIGHT = 0xFFE8E6FF.toInt()
@@ -66,14 +60,13 @@ object ShieldText {
     }
 }
 
-/** One dot per minute (or per second in a break). Pink dots are past yesterday's pace, faint ones are not reached yet. */
+/** One dot per minute. Pink dots are past yesterday's pace, faint ones are not reached yet. */
 class DotsView(ctx: Context) : View(ctx) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val density = resources.displayMetrics.density
     private var now = 0
     private var pace = 0
     private var shown = 0f
-    private var size = 1f
     private var anim: ValueAnimator? = null
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -90,25 +83,7 @@ class DotsView(ctx: Context) : View(ctx) {
         }
     }
 
-    /** [total] dots with [left] of them still lit. */
-    fun level(total: Int, left: Float) {
-        now = total; pace = 0; shown = left
-        invalidate()
-    }
-
-    /** Swells and shrinks the dots over eight seconds, to breathe with. */
-    fun breathe() {
-        anim?.cancel()
-        anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            interpolator = LinearInterpolator()
-            duration = BREATH_MS
-            repeatCount = ValueAnimator.INFINITE
-            addUpdateListener { size = (0.72f - 0.28f * cos(it.animatedValue as Float * 2 * PI).toFloat()); invalidate() }
-            start()
-        }
-    }
-
-    fun clear() { anim?.cancel(); now = 0; pace = 0; shown = 0f; size = 1f; invalidate() }
+    fun clear() { anim?.cancel(); now = 0; pace = 0; shown = 0f; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
         val total = max(now, pace)
@@ -119,13 +94,11 @@ class DotsView(ctx: Context) : View(ctx) {
             val on = (shown - i).coerceIn(0f, 1f)
             paint.color = if (pace in 1..i) ShieldColors.PINK else ShieldColors.LIGHT
             paint.alpha = (36 + 219 * on).roundToInt()
-            canvas.drawCircle(cell * (i % columns + 0.5f), cell * (i / columns + 0.5f), cell * 0.4f * size, paint)
+            canvas.drawCircle(cell * (i % columns + 0.5f), cell * (i / columns + 0.5f), cell * 0.4f, paint)
         }
     }
 
     override fun onDetachedFromWindow() { anim?.cancel(); super.onDetachedFromWindow() }
-
-    companion object { const val BREATH_MS = 8000L }
 }
 
 /**
@@ -210,39 +183,6 @@ class ShieldView(ctx: Context) : FrameLayout(ctx) {
                 if (left > 0) h.postDelayed(this, 200)
             }
         }.run()
-    }
-
-    /** Turns the solid button into one that has to be held for [ms], filling as you hold. */
-    @SuppressLint("ClickableViewAccessibility")
-    fun hold(label: String, ms: Long, onDone: () -> Unit) = apply {
-        val fill = ClipDrawable(shape(ShieldColors.PINK), Gravity.START, ClipDrawable.HORIZONTAL)
-        primary.text = label
-        primary.visibility = VISIBLE
-        primary.setTextColor(ShieldColors.LIGHT)
-        primary.background = LayerDrawable(arrayOf<Drawable>(shape(ShieldColors.TILE), fill))
-        // Touches never reach this, only a screen reader's click, which cannot hold.
-        primary.setOnClickListener { onDone() }
-        var held: ValueAnimator? = null
-        fun release() { held?.cancel(); held = null; fill.level = 0 }
-        primary.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    v.parent.requestDisallowInterceptTouchEvent(true)
-                    held = ValueAnimator.ofInt(0, 10_000).apply {
-                        duration = ms
-                        interpolator = LinearInterpolator()
-                        addUpdateListener {
-                            fill.level = it.animatedValue as Int
-                            if (fill.level >= 10_000 && held != null) { held = null; h.post(onDone) }
-                        }
-                        start()
-                    }
-                }
-                MotionEvent.ACTION_MOVE -> if (e.x < 0 || e.y < 0 || e.x > v.width || e.y > v.height) release()
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release()
-            }
-            true
-        }
     }
 
     /** Today against yesterday: headline, dots and what the dots mean. Dots finish just before Continue unlocks. */
@@ -354,17 +294,16 @@ class ShieldView(ctx: Context) : FrameLayout(ctx) {
         ).apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
 
         /**
-         * The shield in front of an app: today's minutes, a line about them, a wait, then the challenge if it is
-         * on. Used by the service, and by the home screen while the service is not running.
+         * The shield in front of an app: today's minutes, a line about them, any launch delay, then
+         * the challenge. Used by the service, and by the home screen while the service is not running.
          */
-        fun forApp(ctx: Context, pkg: String, state: GateRules.State, timeUp: Boolean, onStop: () -> Unit, onProceed: () -> Unit): ShieldView {
+        fun forApp(ctx: Context, pkg: String, timeUp: Boolean, onStop: () -> Unit, onProceed: () -> Unit): ShieldView {
             val name = Prefs.renames[pkg] ?: appLabel(ctx, pkg)
-            val v = ShieldView(ctx).status(Gate.status(pkg, state, timeUp)).close("Close $name", onStop)
-            val secs = Prefs.delayFor(pkg).coerceAtLeast(if (state == GateRules.State.ASK) 1 else 0)
-            if (state == GateRules.State.ASK) {
-                v.after(secs, if (Gate.windowed(pkg)) "Continue for ${Prefs.windowMins} min" else "Continue") {
-                    if (Gate.challenged(pkg)) v.challenge { onProceed() } else onProceed()
-                }
+            val v = ShieldView(ctx).status(Gate.status(pkg, timeUp)).close("Close $name", onStop)
+            val secs = Prefs.delayFor(pkg).coerceAtLeast(1) // a moment, so a tap meant for the app does not land here
+            val challenged = Gate.challenged(pkg)
+            v.after(secs, if (challenged) "Solve for ${Prefs.challengeMins} min" else "Continue") {
+                if (challenged) v.challenge { onProceed() } else onProceed()
             }
             if (UsageTracker.hasAccess(ctx)) {
                 v.minutes(((UsageTracker.todayCached()[pkg] ?: 0L) / 60_000).toInt(), null, name)

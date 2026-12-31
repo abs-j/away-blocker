@@ -8,23 +8,30 @@ import kotlin.math.ceil
 import kotlin.random.Random
 
 class GateTest {
-    private val now = 1_000_000_000L
     private val min = 60_000L
-    private fun decide(until: Long, used: Int, cap: Int = 5) = GateRules.decide(now, until, 10, used, cap)
+    private val now = 1_000_000_000L
+    private fun left(usedMs: Long, away: Long = 0) = GateRules.secondsLeft(GateRules.Turn(usedMs, now - away), now, 10)
 
-    @Test fun windows() {
-        assertEquals(GateRules.State.ASK, decide(0, 0))
-        assertEquals(GateRules.State.OPEN, decide(now + 10 * min, 1))
-        assertEquals("ends exactly now", GateRules.State.ASK, decide(now, 1))
-        assertEquals("clock moved back", GateRules.State.ASK, decide(now + 11 * min, 1))
-        assertEquals(GateRules.State.CAPPED, decide(0, 5))
-        assertEquals("the last window still runs", GateRules.State.OPEN, decide(now + min, 5))
-        assertEquals("zero means no cap", GateRules.State.ASK, decide(0, 99, cap = 0))
+    @Test fun openingAsks() {
+        assertEquals("never opened", 0, GateRules.secondsLeft(null, now, 10))
+        assertEquals("just solved", 600, left(0))
+        assertEquals("back within a minute", 300, left(5 * min, away = min - 1))
+        assertEquals("away for a minute", 0, left(5 * min, away = min))
     }
 
-    @Test fun secondsLeft() {
-        assertEquals(30, GateRules.secondsLeft(now, now + 29_001))
-        assertEquals(0, GateRules.secondsLeft(now, now - 5))
+    @Test fun asksAgainAfterTenMinutesOfUse() {
+        var t = GateRules.Turn(0, now)
+        var looks = 0
+        while (GateRules.secondsLeft(t, t.seenAt, 10) > 0) { t = GateRules.seen(t, t.seenAt + 3000, counts = true); looks++ }
+        assertEquals(200, looks) // every 3 seconds for 10 minutes
+        assertTrue("time is up, not a new open", GateRules.live(t, t.seenAt))
+    }
+
+    @Test fun onlyUseCounts() {
+        val t = GateRules.Turn(min, now)
+        assertEquals("time away between looks", min + GateRules.STEP_MS, GateRules.seen(t, now + 50_000, counts = true).usedMs)
+        assertEquals("a call", GateRules.Turn(min, now + 3000), GateRules.seen(t, now + 3000, counts = false))
+        assertEquals("shorter setting applies at once", 0, GateRules.secondsLeft(GateRules.Turn(6 * min, now), now, 5))
     }
 
     @Test fun score() {

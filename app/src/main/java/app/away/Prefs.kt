@@ -60,7 +60,7 @@ object Prefs {
         migrateToFocus()
         migrateFocusChoices()
         migrateUnlockPause()
-        if (!sp.getBoolean("delaysDefaulted", false) && onboardedKnown) addDefaultDelays()
+        migrateChallenge()
         Stats.init(app)
         UsageTracker.init(app)
     }
@@ -111,36 +111,27 @@ object Prefs {
     }
 
     /**
-     * Away became the one place for launch delays when ScreenBreak's shield moved in. Every installed
-     * distracting app without one gets the default. Runs once: on update, or when first-run setup ends.
+     * The challenge used to need a launch delay, which every distracting app was given. It now stands on its own,
+     * so the countdown goes back to off. The delay chosen for each app is kept for when it is switched on.
      */
-    fun addDefaultDelays() {
-        if (sp.getBoolean("delaysDefaulted", false)) return
-        val installed = blocked.filter { appCtx.packageManager.getLaunchIntentForPackage(it) != null }
-        delays = installed.associateWith { DelayRules.DEFAULT_SECS } + delays
-        sp.edit().putBoolean("delaysDefaulted", true).apply()
+    private fun migrateChallenge() {
+        if (sp.getBoolean("challengeMigrated", false)) return
+        sp.edit().putBoolean("challengeMigrated", true).remove(Feature.LAUNCH_DELAY.key).apply()
     }
 
-    // Timed windows: how long one open lasts, how many a day, and which are running.
-    var windowMins: Int
+    /** Minutes of use before the next challenge. Kept under the key timed windows had. */
+    var challengeMins: Int
         get() = sp.getInt("windowMins", 10)
         set(v) = sp.edit().putInt("windowMins", v).apply()
 
-    /** Windows per app each day. 0 means no limit. */
-    var windowCap: Int
-        get() = sp.getInt("windowCap", 5)
-        set(v) = sp.edit().putInt("windowCap", v).apply()
-
-    fun windowUntil(pkg: String): Long = getMap("windowUntil")[pkg]?.toLongOrNull() ?: 0L
-
-    fun windowsUsed(pkg: String): Int =
+    /** Challenges solved today to use [pkg]. */
+    fun challengesToday(pkg: String): Int =
         if (sp.getString("windowsDay", "") == today()) getMap("windowsUsed")[pkg]?.toIntOrNull() ?: 0 else 0
 
     @Synchronized
-    fun openWindow(pkg: String, until: Long) {
+    fun countChallenge(pkg: String) {
         val used = if (sp.getString("windowsDay", "") == today()) getMap("windowsUsed") else emptyMap()
         putMap("windowsUsed", used + (pkg to "${(used[pkg]?.toIntOrNull() ?: 0) + 1}"))
-        putMap("windowUntil", getMap("windowUntil") + (pkg to "$until"))
         sp.edit().putString("windowsDay", today()).apply()
     }
 
@@ -156,20 +147,6 @@ object Prefs {
     var lockTo: Int
         get() = sp.getInt("lockTo", 7 * 60)
         set(v) = sp.edit().putInt("lockTo", v).apply()
-
-    // Breaks
-    fun breakValue(s: BreakSetting): Int = sp.getInt(s.key, s.default).coerceIn(s.range)
-    fun setBreakValue(s: BreakSetting, v: Int) = sp.edit().putInt(s.key, v.coerceIn(s.range)).apply()
-    fun breakOn(o: BreakOption): Boolean = bool(o.key, o.default)
-    fun setBreakOn(o: BreakOption, v: Boolean) = putBool(o.key, v)
-    var chimeVolume: Int
-        get() = sp.getInt("chimeVolume", 50)
-        set(v) = sp.edit().putInt("chimeVolume", v).apply()
-
-    /** Breaks finished in a row. */
-    var breakRun: Int
-        get() = sp.getInt("breakRun", 0)
-        set(v) = sp.edit().putInt("breakRun", v).apply()
 
     /** Comments may use the AI triage key while signed out of ChatGPT. Off until it is chosen. */
     var commentsWithKey: Boolean
@@ -196,7 +173,7 @@ object Prefs {
     /** True once first-run setup has been finished. */
     var onboarded: Boolean
         get() = bool("onboarded", false)
-        set(v) { putBool("onboarded", v); if (v) addDefaultDelays() }
+        set(v) = putBool("onboarded", v)
 
     /** False until onboarding has been completed or reset at least once (distinguishes upgrades). */
     val onboardedKnown: Boolean get() = sp.contains("onboarded")

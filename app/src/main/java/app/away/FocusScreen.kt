@@ -175,26 +175,19 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
                     onChange = { if (!it && n > 0) turnOff("Turn off daily limits?", "Apps over their limit open again. Your limits are kept for when you turn this back on.") else set(it) },
                 )
             }
+            Feature.CHALLENGE -> FeatureRow(f, isOn, lacks, openLabel = remember(rev) { "Every ${ShieldText.minutes(Prefs.challengeMins)} of use" }, onOpen = { onOpen(SubPage.CHALLENGE) }, onChange = {
+                if (!it) turnOff("Turn off the challenge?", "Distracting apps would open straight away.") else set(it)
+            }) {
+                val sample = Prefs.blocked.firstOrNull { pkg -> ctx.packageManager.getLaunchIntentForPackage(pkg) != null }
+                if (a11yRunning && sample != null) Text(
+                    "Try it  ›",
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { BlockerService.instance?.previewShield(sample) }.padding(vertical = 10.dp),
+                    style = MaterialTheme.typography.labelLarge, color = cs.primary,
+                )
+            }
             Feature.LAUNCH_DELAY -> {
                 val n = remember(rev) { Prefs.delays.count { it.value > 0 } }
-                FeatureRow(f, isOn, lacks, openLabel = if (n == 0) "Choose apps" else "$n app${if (n == 1) "" else "s"} paused", onOpen = { onOpen(SubPage.DISTRACTING) }, onChange = {
-                    // With timed windows on, this also holds the daily number of opens.
-                    if (!it && on.getValue(Feature.TIMED_WINDOWS)) turnOff("Turn off launch pauses?", "Timed windows and their daily limit stop too.") else set(it)
-                }) {
-                    val sample = Prefs.delays.keys.firstOrNull() ?: Prefs.blocked.firstOrNull()
-                    if (a11yRunning && sample != null) Text(
-                        "Try it  ›",
-                        Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { BlockerService.instance?.previewShield(sample) }.padding(vertical = 10.dp),
-                        style = MaterialTheme.typography.labelLarge, color = cs.primary,
-                    )
-                }
-            }
-            Feature.CHALLENGE -> FeatureRow(f, isOn, false, enabled = usable, onChange = set)
-            Feature.TIMED_WINDOWS -> {
-                val label = remember(rev) { "${Prefs.windowMins} min each, " + if (Prefs.windowCap == 0) "no daily limit" else "${Prefs.windowCap} a day" }
-                FeatureRow(f, isOn, false, enabled = usable, openLabel = label, onOpen = { onOpen(SubPage.WINDOWS) }, onChange = {
-                    if (!it) turnOff("Turn off timed windows?", "Apps that are done for today could open again.") else set(it)
-                })
+                FeatureRow(f, isOn, lacks, openLabel = if (n == 0) "Choose apps" else "$n app${if (n == 1) "" else "s"} chosen", onOpen = { onOpenTab(TAB_LAUNCHER) }, onChange = set)
             }
             Feature.LOCKOUT -> FeatureRow(
                 f, isOn, lacks, detail = if (isOn) "Distracting apps stay shut ${fmtTime(Prefs.lockFrom)} to ${fmtTime(Prefs.lockTo)}, with no unlock" else null,
@@ -205,9 +198,6 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
                     FilledTonalButton(onClick = { picking = 4 }) { Text("To ${fmtTime(Prefs.lockTo)}") }
                 }
             }
-            Feature.BREAKS -> FeatureRow(f, isOn, lacks, openLabel = "Timing and options", onOpen = { onOpen(SubPage.BREAKS) }, onChange = {
-                set(it); BlockerService.instance?.breakTimer()
-            })
             Feature.UNLOCK_PAUSE -> FeatureRow(f, isOn, lacks, onChange = set) {
                 ChoiceChips(listOf("Every unlock", "Only in Focus"), if (Prefs.pauseFocusOnly) 1 else 0) { Prefs.pauseFocusOnly = it == 1; rev++ }
             }
@@ -252,10 +242,10 @@ fun FocusScreen(openPage: SubPage?, onOpen: (SubPage) -> Unit, onOpenTab: (Int) 
             }
         }
 
-        // Both apps would cover the same launch and ask for a break.
+        // Both apps would cover the same launch.
         val old = remember(onScreen, screenOn) { ctx.packageManager.getLaunchIntentForPackage("local.screenbreak.fresh") }
         if (old != null) Panel {
-            SettingRow("ScreenBreak now lives in Away", "Turn off its shield and breaks, or you will see both") {
+            SettingRow("ScreenBreak is still installed", "Turn off its shield and breaks, or they will show on top of Away") {
                 TextButton(onClick = { safeStart(ctx, old) }) { Text("Open it") }
             }
         }

@@ -249,7 +249,7 @@ fun LauncherRoot(resumeRev: Int) {
     var drawer by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var renaming by remember { mutableStateOf<AppEntry?>(null) }
-    var pending by remember { mutableStateOf<Pair<String, GateRules.State>?>(null) }
+    var pending by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -307,8 +307,7 @@ fun LauncherRoot(resumeRev: Int) {
         // Count down first and start the app after, so it never shows early.
         if (BlockerService.instance?.delayBeforeLaunch(app.pkg) == true) return
         // This one only covers the case where the service is not running.
-        val state = if (BlockerService.instance != null) null else Gate.state(app.pkg, 0L, System.currentTimeMillis())
-        if (state != null) pending = app.pkg to state else Apps.launch(ctx, app.pkg)
+        if (BlockerService.instance == null && Gate.needed(app.pkg, 0L, System.currentTimeMillis())) pending = app.pkg else Apps.launch(ctx, app.pkg)
     }
 
     fun swipeApp(pkg: String, fallback: Intent) {
@@ -469,14 +468,14 @@ fun LauncherRoot(resumeRev: Int) {
             )
         }
 
-        pending?.let { (pkg, state) ->
+        pending?.let { pkg ->
             BackHandler { pending = null }
             androidx.compose.ui.viewinterop.AndroidView(
                 factory = {
                     ShieldView.forApp(
-                        it, pkg, state, timeUp = false,
-                        onStop = { Gate.stopped(false); pending = null },
-                        onProceed = { Gate.proceed(pkg, false, System.currentTimeMillis()); pending = null; Apps.launch(ctx, pkg) },
+                        it, pkg, timeUp = false,
+                        onStop = { Gate.stopped(pkg, false); pending = null },
+                        onProceed = { Gate.proceed(pkg, false); pending = null; Apps.launch(ctx, pkg) },
                     )
                 },
                 modifier = Modifier.fillMaxSize(),

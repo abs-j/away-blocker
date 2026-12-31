@@ -125,9 +125,10 @@ class MainActivity : ComponentActivity() {
 const val TAB_TODAY = 0
 const val TAB_FOCUS = 1
 const val TAB_DIGEST = 2
+const val TAB_LAUNCHER = 3
 
 /** Pages opened from a row on the Focus tab. */
-enum class SubPage { DISTRACTING, TRIAGE, COMMENTS, WINDOWS, BREAKS }
+enum class SubPage { DISTRACTING, TRIAGE, COMMENTS, CHALLENGE }
 
 private data class Tab(val label: String, val on: ImageVector, val off: ImageVector)
 
@@ -193,8 +194,7 @@ fun App(startTab: Int = 0, onRunSetup: () -> Unit = {}) {
                         SubPage.DISTRACTING -> AppsScreen()
                         SubPage.TRIAGE -> TriageScreen()
                         SubPage.COMMENTS -> CommentsScreen()
-                        SubPage.WINDOWS -> WindowsScreen()
-                        SubPage.BREAKS -> BreaksScreen()
+                        SubPage.CHALLENGE -> ChallengeScreen()
                     }
                 }
             }
@@ -228,6 +228,9 @@ fun AppsScreen() {
     var delays by remember { mutableStateOf(Prefs.delays) }
     // Order is fixed when the screen opens so rows do not jump while you tick them.
     val initial = remember { Prefs.blocked }
+    val delayOn = remember { Prefs.isOn(Feature.LAUNCH_DELAY) }
+    var loosen by remember { mutableStateOf<Loosen?>(null) }
+    loosen?.let { LoosenDialog(it) { loosen = null } }
     var q by remember { mutableStateOf("") }
     val shown = remember(q, apps) { Apps.search(apps, emptyMap(), q) }
     val chosen = shown.filter { it.pkg in initial }
@@ -239,16 +242,17 @@ fun AppsScreen() {
             Row(
                 Modifier.fillMaxWidth()
                     .toggleable(on, role = Role.Checkbox) {
-                        blocked = if (on) blocked - app.pkg else blocked + app.pkg
-                        Prefs.blocked = blocked
-                        // A newly chosen app gets the usual pause. One you switched off yourself stays off while the page is open.
-                        if (!on && app.pkg !in initial && app.pkg !in delays) { Prefs.setDelay(app.pkg, DelayRules.DEFAULT_SECS); delays = Prefs.delays }
+                        val set = { blocked = if (on) blocked - app.pkg else blocked + app.pkg; Prefs.blocked = blocked }
+                        // Taking an app off the list also takes away its challenge. One you only just ticked comes off at once.
+                        if (on && app.pkg in initial && Prefs.isOn(Feature.CHALLENGE))
+                            loosen = Loosen("Remove ${app.label}?", "It would open without a challenge.", "Remove", set)
+                        else set()
                     }
                     .padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(app.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                if (on) {
+                if (on && delayOn) {
                     val secs = delays[app.pkg] ?: 0
                     TextButton(
                         onClick = {
@@ -267,7 +271,7 @@ fun AppsScreen() {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePad) {
         item {
             val count = apps.count { it.pkg in blocked }
-            PageHeader("Distracting apps", "$count chosen. Blocked while Focus is on. The rest of the time they open after a pause. Tap Delay to change it.")
+            PageHeader("Distracting apps", "$count chosen. Blocked while Focus is on. The rest of the time they open after a challenge, if it is on." + if (delayOn) " Tap Delay to change the countdown." else "")
         }
         item {
             OutlinedTextField(

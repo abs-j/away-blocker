@@ -14,7 +14,7 @@
 - Under the total is one comment (`Nudge`). It calls out the most-used distracting app by name from 20 minutes ("Did you really need 30 minutes of Instagram already? It's only 11am."). Otherwise it judges the total against a 3 hour day spread over 7am to 11pm. From 11pm to 4am it tells you to sleep.
 - Tone: Mix (roast a bad stretch, encourage a good one; default), Roast me, Be nice. The line changes each hour.
 - Built-in comments are written in the app, with no AI and no network. They are the default and the fallback.
-- Optional ChatGPT comments (`AI_COMMENTS`, off until sign-in): on home, Today and the unlock pause, one line at most every hour. Launch delays ask for a new line each time and show a line they already have if it is late. 12 angles are used in turn and the last 12 lines are sent so they do not repeat. At most 150 requests a day. The lock screen always uses built-in lines.
+- Optional ChatGPT comments (`AI_COMMENTS`, off until sign-in): on home, Today and the unlock pause, one line at most every hour. The shield asks for a new line each time and show a line they already have if it is late. 12 angles are used in turn and the last 12 lines are sent so they do not repeat. At most 150 requests a day. The lock screen always uses built-in lines.
 - The lock screen shows the total only while locked and never names an app.
 
 ## 3. Notification triage
@@ -43,7 +43,7 @@
 
 ## 5. Focus tab and features
 - `Feature` (Features.kt) lists everything that can be switched on or off, with its group, default, required permission and parent. The Focus tab is drawn from it. To add a feature: add an entry, check `Prefs.isOn` where it acts, and give it a row in `FocusScreen`.
-- Groups: While Focus is on (block apps, hold notifications, let urgent ones through, AI triage), All day (daily limits, launch delay, unlock pause), Screen time (home, lock screen, comments).
+- Groups: While Focus is on (block apps, hold notifications, let urgent ones through, AI triage), All day (daily limits, challenge, launch delay, lockout hours, unlock pause), Screen time (home, lock screen, comments).
 - Each switch is remembered on its own. Turning Focus on brings back your choices; it only picks both blocking and holding when neither is chosen. Turning the last one off turns Focus off.
 - A feature that lacks its permission says so in its row, with a link to grant it.
 - One Focus switch and one optional daily schedule.
@@ -64,28 +64,23 @@
 - After unlocking, the shield (section 9) shows today's phone time and the comment. Continue unlocks after 5 seconds; Lock phone is always available.
 - On every unlock, or only while Focus is running. Not shown during calls.
 
-## 9. Launch delay and the shield
-- Away is the one place for launch delays. On update, and at the end of setup, every installed distracting app without a delay gets the 5 s default, once. Newly chosen apps get it too.
-- Each app can have a delay (off/5/10/15/30/60/120 s), set from the Distracting apps page or by long-pressing an app in the launcher.
-- One look for every full-screen pause (`ShieldView`): solid indigo, status line, headline, a dot per minute, a sentence, a solid button for the way out and a quiet one to go on. Dots past yesterday's pace are pink; minutes not reached yet are faint. Used by the launch delay, unlock pause, blocked and closing covers, and breaks.
-- A hard block always wins. Otherwise, opening the app by any route shows the shield. The app opens only when you tap Continue, never by itself. From Away's home screen the app is only started then. On other routes it is already running, so it is covered at once, its sound is paused, and leaving (Close, Home, Recents, locking) closes it and removes it from Recents. Going to another app or taking a call only drops the shield. Left alone for 3 minutes, it goes Home.
-- Challenge (on by default): after the wait, one of five puzzles. A wrong tap gives a new one of another kind.
-- Timed windows (on by default): passing the shield opens the app for 10 minutes (1 to 120), 5 times a day (0 to 50, 0 is no limit). A banner shows the last 30 seconds, then the shield returns. Leaving and coming back inside the window is free. A clock moved back voids the window. Without timed windows, the app reopens freely for 60 seconds, extended while you stay in it.
-- Phone, Messages, Maps and Settings may have a delay but never a window, cap or challenge.
-- Points: 5 for closing at the shield, 10 when time was up, which also adds to the streak. Continuing when time is up ends the streak.
+## 9. The challenge, launch delay and the shield
+- Challenge (on by default): every distracting app needs one puzzle to open, then another after each 10 minutes (1 to 120) of using it. No other wait and no daily number of opens. Five kinds of puzzle; a wrong tap gives a new one of another kind.
+- Only time with the app in front and the phone unlocked counts. Coming back within a minute carries on; after that, opening it is a new challenge. A call keeps the turn going without using it up. The count is per app and kept in memory, so a restart asks again.
+- A banner shows the last 30 seconds, then the shield covers the app.
+- Phone, Messages, Maps and Settings never have a challenge.
+- Launch delay (off by default): a countdown (5/10/15/30/60/120 s) on any app, set by long-pressing it in the launcher, from the Launcher tab, or on the Distracting apps page while delays are on. With a challenge, the countdown comes first. Without one, the app reopens freely for 60 seconds, extended while you stay in it.
+- Turning the challenge off, making the interval longer, or taking an app off the distracting list takes 30 seconds.
+- One look for every full-screen pause (`ShieldView`): solid indigo, status line, headline, a dot per minute, a sentence, a solid button for the way out and a quiet one to go on. Dots past yesterday's pace are pink; minutes not reached yet are faint. Used by the challenge, launch delay, unlock pause, and blocked and closing covers.
+- A hard block always wins. Otherwise, opening the app by any route shows the shield. The app opens only when you go on, never by itself. From Away's home screen the app is only started then. On other routes it is already running, so it is covered at once, its sound is paused, and leaving (Close, Home, Recents, locking) closes it and removes it from Recents. Going to another app or taking a call only drops the shield. Left alone for 3 minutes, it goes Home.
+- Points: 5 for closing at the shield, 10 when time was up, which also adds to the streak. Going on when time is up ends the streak.
 - The launcher shows the shield itself only if the accessibility service is not running.
 
 ## 10. Lockout hours
 - Off by default, 22:00 to 07:00. Distracting apps are blocked, separately from Focus, and the 10 minute unlock does not apply. Turning it off or moving the hours takes 30 seconds.
 
-## 11. Screen breaks
-- Off by default. After 20 minutes of real use, a 5 s countdown, then in turn: rest your eyes (30 s), take a breath (60 s), move and hydrate (120 s). All adjustable.
-- One snooze (5 min) per break, which makes it 50% longer. Skipping needs a 3 s hold, plus a second for each skip in a row, up to 3.
-- Counts only while the phone is used: touched in the last 2 minutes, or playing video. Five minutes away starts over. Waits during calls, camera or microphone use, second displays (optional) and other shields.
-- Optional: wait for a pause in tapping (up to 90 s, off), chime, sharing counts with Life Journal through `content://app.away.breaks/days`.
-
 ## Screens
-Four tabs: Today, Focus, Digest, Launcher. Distracting apps, Triage, AI comments, Timed windows and Screen breaks are pages opened from Focus.
+Four tabs: Today, Focus, Digest, Launcher. Distracting apps, Triage, AI comments and Challenge are pages opened from Focus.
 
 ## Permissions
 Accessibility, Notification access, Display over other apps, Usage access, Contacts, Battery optimization exemption.

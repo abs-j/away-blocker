@@ -31,10 +31,10 @@ data class RoastFacts(
     /** Opens of [app] today including this one, and the time away before it. */
     val opens: Int = 0,
     val awayMs: Long? = null,
-    val window: Window? = null,
+    val turn: Turn? = null,
 ) {
-    /** Timed windows of [app]: their length, how many were used today, whether one just ended, and the stopping streak. */
-    data class Window(val minutes: Int, val used: Int, val timeUp: Boolean, val streak: Int)
+    /** Challenges for [app]: the minutes each one buys, how many were solved today, whether time just ran out, and the stopping streak. */
+    data class Turn(val minutes: Int, val solved: Int, val timeUp: Boolean, val streak: Int)
 
     data class Use(val label: String, val today: Long, val week: Long)
     data class Day(val date: LocalDate, val total: Long, val app: Long, val pickups: Int)
@@ -47,7 +47,7 @@ data class RoastFacts(
         line(
             when {
                 app == null -> "Moment: they are looking at their home screen"
-                window?.timeUp == true -> "Moment: their ${window.minutes}-minute window in $app just ran out and they are deciding whether to keep going"
+                turn?.timeUp == true -> "Moment: their ${turn.minutes} minutes in $app just ran out and they are deciding whether to keep going"
                 else -> "Moment: they just opened $app and are waiting to get in"
             },
         )
@@ -55,10 +55,10 @@ data class RoastFacts(
         line("Whole phone by this time yesterday: ${Nudge.spoken(totalByNowYesterday)}")
         apps.forEach { line("${it.label}: ${Nudge.spoken(it.today)}") }
         if (app != null && opens > 0) line("$app opened ${count(opens, "time")} today")
-        if (awayMs != null && window?.timeUp != true) line("Last left $app: ${if (awayMs < 60_000) "under a minute" else Nudge.spoken(awayMs)} ago")
-        if (window != null) {
-            line("Timed windows of $app used today: ${window.used}")
-            line("Times in a row they stopped when a window ended: ${window.streak}")
+        if (awayMs != null && turn?.timeUp != true) line("Last left $app: ${if (awayMs < 60_000) "under a minute" else Nudge.spoken(awayMs)} ago")
+        if (turn != null) {
+            line("Challenges solved to use $app today: ${turn.solved}")
+            line("Times in a row they stopped when their time ran out: ${turn.streak}")
         }
         if (week.isNotEmpty()) {
             line("\nThe last ${count(week.size, "full day")}")
@@ -142,7 +142,7 @@ object ShieldLines {
         val average = if (f.week.isEmpty()) 0L else (use?.week ?: 0L) / f.week.size
         val at = f.now.format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)).lowercase(Locale.ENGLISH)
         val good = f.week.isNotEmpty() && today <= average
-        val streak = f.window?.takeIf { it.timeUp }?.streak ?: 0
+        val streak = f.turn?.takeIf { it.timeUp }?.streak ?: 0
         val kind = tone == Tone.KIND || (tone == Tone.MIX && good && f.opens < 5)
         return buildList {
             if (kind) {
@@ -154,7 +154,7 @@ object ShieldLines {
             }
             if (f.opens > 1) add("It is $at and this is open number ${f.opens} of $app.")
             if (today >= MIN) add("${Nudge.spoken(today)} of $app today. Name one thing from it you will remember tomorrow.")
-            f.awayMs?.takeIf { it < 30 * MIN && f.window?.timeUp != true }?.let {
+            f.awayMs?.takeIf { it < 30 * MIN && f.turn?.timeUp != true }?.let {
                 add("You left $app ${if (it < MIN) "under a minute" else Nudge.spoken(it)} ago. What did you think happened in there?")
             }
             if ((use?.week ?: 0L) >= 60 * MIN) add("$app took ${Nudge.spoken(use!!.week)} over your last ${count(f.week.size, "day")}. Quick, what did you get for it?")
@@ -324,7 +324,7 @@ object Roast {
                 .filterIndexed { i, u -> (pkg != null && i == 0) || u.today >= 60_000 || u.week >= 60_000 },
             week = week,
             opens = visits?.opens ?: 0, awayMs = visits?.awayMs,
-            window = pkg?.takeIf { Gate.windowed(it) }?.let { RoastFacts.Window(Prefs.windowMins, Prefs.windowsUsed(it), timeUp, Prefs.score.streak) },
+            turn = pkg?.takeIf { Gate.challenged(it) }?.let { RoastFacts.Turn(Prefs.challengeMins, Prefs.challengesToday(it), timeUp, Prefs.score.streak) },
         )
     }
 }

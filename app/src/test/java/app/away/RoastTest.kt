@@ -67,12 +67,12 @@ class RoastTest {
         DelayRules.STEPS.filter { it > 0 }.forEach { assertTrue(DelayRules.roastWaitMs(it) < it * 1000L) }
     }
 
-    @Test fun roastKnowsAboutOpensAndWindows() {
-        val f = facts().copy(opens = 14, awayMs = 4 * min, window = RoastFacts.Window(10, 2, timeUp = false, streak = 3))
+    @Test fun roastKnowsAboutOpensAndChallenges() {
+        val f = facts().copy(opens = 14, awayMs = 4 * min, turn = RoastFacts.Turn(10, 2, timeUp = false, streak = 3))
         val s = f.describe()
-        listOf("YouTube opened 14 times today", "Last left YouTube: 4 minutes ago", "used today: 2").forEach { assertTrue("$it in\n$s", it in s) }
-        val up = f.copy(window = RoastFacts.Window(10, 2, timeUp = true, streak = 3)).describe()
-        assertTrue("10-minute window in YouTube just ran out" in up && "Last left" !in up)
+        listOf("YouTube opened 14 times today", "Last left YouTube: 4 minutes ago", "Challenges solved to use YouTube today: 2").forEach { assertTrue("$it in\n$s", it in s) }
+        val up = f.copy(turn = RoastFacts.Turn(10, 2, timeUp = true, streak = 3)).describe()
+        assertTrue("10 minutes in YouTube just ran out" in up && "Last left" !in up)
     }
 
     @Test fun shieldAlwaysHasALine() {

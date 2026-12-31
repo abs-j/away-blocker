@@ -1,37 +1,29 @@
 # Handover
 
-Updated 26 December 2026. Current work is on `claude/merge-screenbreak`, not merged into `main`.
+Updated 31 December 2026. Current work is on `claude/challenge-every-10`, branched from `claude/merge-screenbreak`. Neither is merged into `main`.
 
-## Current objective: ScreenBreak merged into Away (1.1.0)
-Away is the one place for launch delays, every ScreenBreak Android feature lives here, and every full-screen pause looks like ScreenBreak's Be present shield. Behaviour is in SPEC.md sections 8 to 11.
+## Current objective: only a challenge every 10 minutes (1.2.0)
+The user no longer wants screen breaks. Distracting apps should just ask for a challenge: one to open, then one after every 10 minutes of use. Behaviour is in SPEC.md section 9.
 
 Decisions:
-- This reverses the earlier plan to keep the shield in ScreenBreak and remove delays from Away. The ScreenBreak Mac app is not affected.
-- Breaks run inside the accessibility service, so no overlay permission, foreground service or boot receiver is needed.
-- The distracting apps list is the shield list. ScreenBreak's per-app list, settings, points and history are not imported.
-- Challenge and timed windows are on by default, as in ScreenBreak. Lockout hours and breaks are off.
-- The app no longer opens by itself when the wait ends; you tap Continue.
+- The user chose "challenge on opening too". Coming back within a minute carries on, so checking a message does not cost a puzzle.
+- Time in the app counts, not clock time as timed windows did.
+- Breaks, their settings, the Life Journal provider (`app.away.breaks`, never read by Life Journal's main branch) and the cap of 5 opens a day are gone. Old break counts in Stats age out after a month.
+- The challenge covers the whole distracting list and no longer needs a launch delay. Launch delay is now off by default, and the update switches it off once; each app's chosen delay is kept.
+- Daily limits, Focus, lockout hours and the unlock pause are unchanged.
 
-Verified: `./gradlew testDebugUnitTest assembleDebug assembleRelease`, 103 tests pass, including ScreenBreak's own checks ported. Shield, challenge, break, blocked and unlock screens rendered to images off-device and compared by eye.
+Verified: `./gradlew testDebugUnitTest assembleDebug`, 98 tests pass.
 
-Verified on the S23 (26 December 2026, debug build installed as an update, settings kept, no crash), with Prime Video:
-- Shield on a direct start with a ChatGPT roast within 2 seconds, then two puzzles solved, then the app.
-- Leaving and coming back inside a window is free. Banner in the last 30 seconds, time-up shield, Close goes Home, 10 points and a streak of 1.
-- Breaks: preview countdown, a real break, breathing, a short hold does nothing, a full hold skips, the hold grows by a second after a skip.
-- Focus, Timed windows and Screen breaks pages.
-- ScreenBreak's shield covers Away's when both watch an app (seen on Instagram), so it has to be turned off there.
+Not verified: nothing from 1.2.0 has run on a phone. The S23 was unplugged before the install and still has 1.1.0, with breaks on.
 
-Not on the phone yet: the last build, where a break preview goes on to a 5 second sample, and "Try it" and "Pause for" are laid out better. Timed windows on the phone are on at 10 minutes, 5 a day (checked 29 December 2026).
-
-Not verified: from Away's home search, Recents and a notification; music pausing and resuming; breaks during a call and with the camera; snooze; lockout hours; unlock pause.
+Next:
+1. Plug in the S23 and run `adb install -r app/build/outputs/apk/debug/app-debug.apk` (debug build, this Mac's debug key; the release build cannot update it without erasing settings).
+2. Check: challenge on open, back within a minute, banner and challenge when time runs out, Close, a call, Focus tab and Challenge page. Focus blocks distracting apps 9:00 to 17:00 there, so test opens after 17:00.
+3. `com.screenbreak` 2.1.1, an older break app, is also installed there with its `BreakService` running, and will keep showing breaks until it is stopped or uninstalled. `local.screenbreak.fresh` 1.7 is installed but not running.
 
 When testing over adb, run the steps as one script on the phone and check the screen before each tap. Away reopens on the tab it is given, not on the last page.
 
-Known limits: time spent on the shield counts as time in the app, and unticking a distracting app during lockout or Focus lets it open.
-
-The S23 has the debug build, signed with this Mac's debug key. The release build cannot update it: that would need an uninstall, which erases settings.
-
-Next: install the last build, then turn off Be present and breaks in ScreenBreak there (Away shows a reminder while it is installed). Life Journal reads breaks from ScreenBreak's provider and needs a small change to read `app.away.breaks`.
+Known limits: time spent on the shield counts as time in the app in screen time (not towards the next challenge). Taking an app off the list during lockout or Focus lets it open.
 
 # Earlier work
 Merged into `main` from `claude/chatgpt-roasts`, including `feat/today-screen-time-and-feature-toggles`.

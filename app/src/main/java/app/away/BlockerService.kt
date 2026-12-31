@@ -33,7 +33,7 @@ import android.media.AudioManager
 
 /**
  * Detects blocked apps opening, covers the screen, sends the user Home and kills the app's
- * background process. Shows every full-screen pause (launch delay, unlock pause, blocked, breaks), and hosts the
+ * background process. Shows every full-screen pause (challenge, launch delay, unlock pause, blocked), and hosts the
  * lock screen notification (today's screen time).
  */
 class BlockerService : AccessibilityService() {
@@ -64,8 +64,7 @@ class BlockerService : AccessibilityService() {
                 }
             }
             syncPhoneState()
-            watchWindow.run()
-            breaks.setOn(Prefs.isOn(Feature.BREAKS))
+            watchUse.run()
             handler.postDelayed(this, 3000)
         }
     }
@@ -83,12 +82,14 @@ class BlockerService : AccessibilityService() {
     }
 
     @Volatile private var blockedLabels: Set<String> = emptySet()
-    /** Label to package, for apps with a launch delay. */
+    /** Label to package, for apps with a challenge or launch delay. */
     @Volatile private var delayedLabels: Map<String, String> = emptyMap()
     private var labelsFor: Pair<Set<String>, Set<String>> = emptySet<String>() to emptySet()
 
     private fun refreshLabels() {
-        val want = Prefs.blocked to (if (Prefs.isOn(Feature.LAUNCH_DELAY)) Prefs.delays.keys else emptySet())
+        val blocked = Prefs.blocked
+        val want = blocked to (if (Prefs.isOn(Feature.LAUNCH_DELAY)) Prefs.delays.keys else emptySet()) +
+            (if (Prefs.isOn(Feature.CHALLENGE)) blocked else emptySet())
         if (want == labelsFor) return
         labelsFor = want
         blockedLabels = want.first.map { appLabel(this, it).lowercase() }.toSet()
@@ -116,7 +117,7 @@ class BlockerService : AccessibilityService() {
         fun hit(label: String) = tapped.any { it == label || it.startsWith("$label,") }
         when {
             blocking && blockedLabels.any(::hit) -> showShield()
-            delayed.any { (label, app) -> hit(label) && gate(app, now) != null } -> showShield("")
+            delayed.any { (label, app) -> hit(label) && gate(app, now) } -> showShield("")
             else -> return
         }
         handler.removeCallbacks(preemptHide)
@@ -165,14 +166,13 @@ class BlockerService : AccessibilityService() {
             block(pkg, now)
             return
         }
-        val state = if (pkg != prev && pkg != delayPkg && !inCall()) gate(pkg, now) else null
-        if (state != null) {
-            showDelay(pkg, state, opened = true)
+        if (pkg != prev && pkg != delayPkg && !inCall() && gate(pkg, now)) {
+            showDelay(pkg, opened = true)
         } else if (pkg in Prefs.blocked && pkg != prev && pkg != delayPkg) {
             // A distracting app opened without being blocked. Blocked attempts never get here.
             Stats.recordOpen(now)
         }
-        watchWindow.run()
+        watchUse.run()
     }
 
     override fun onInterrupt() {}
@@ -182,7 +182,6 @@ class BlockerService : AccessibilityService() {
         runCatching { unregisterReceiver(screenReceiver) }
         handler.removeCallbacksAndMessages(null)
         if (::wm.isInitialized) {
-            breaks.close()
             listOfNotNull(pauseView, delayView, banner, shield).forEach { v -> runCatching { wm.removeViewImmediate(v) } }
         }
         pauseView = null; delayView = null; banner = null; shield = null
@@ -324,11 +323,6 @@ class BlockerService : AccessibilityService() {
         shield?.apply { visibility = View.INVISIBLE; blank() }
     }
 
-    private val breaks by lazy { BreakTimer(this, wm) { delayView != null || pauseView != null || quitting } }
-
-    /** The break timer, for the Breaks page. Null while breaks are off. */
-    fun breakTimer(): BreakTimer? = if (Prefs.isOn(Feature.BREAKS)) breaks.also { it.setOn(true) } else null.also { breaks.setOn(false) }
-
     /** True from unlock until the screen turns off again. */
     private var unlocked = false
     private var shownText = ""
@@ -400,7 +394,7 @@ class BlockerService : AccessibilityService() {
         postIndicatorNotification()
     }
 
-    // --- Launch delay: the shield over an app before it opens, and again when its timed window ends. ---
+    // --- The shield over an app before it opens, and again each time a challenge is due. ---
 
     private var delayView: ShieldView? = null
     private var delayPkg: String? = null
@@ -409,29 +403,28 @@ class BlockerService : AccessibilityService() {
     /** True when the app is already running under the shield, false when it has not been started yet. */
     private var delayOpened = false
     private var closeOnUnlock: String? = null
-    /** App to the time (ms) before which it opens without a shield, after you continue. Unused while timed windows are on. */
+    /** App to the time (ms) before which it opens without a shield, after you continue. Unused for apps with a challenge. */
     private val passUntil = HashMap<String, Long>()
 
     private val delayArrived = Runnable { hideDelay() }
     /** Left alone for minutes: go Home rather than let the app through or hold the phone. */
     private val delayFailsafe = Runnable { leaveDelay(toHome = true) }
 
-    private fun gate(pkg: String, now: Long) = Gate.state(pkg, passUntil[pkg] ?: 0L, now)
+    private fun gate(pkg: String, now: Long) = Gate.needed(pkg, passUntil[pkg] ?: 0L, now)
 
-    /** Counts down the last seconds of a timed window, then puts the shield back. */
-    private val watchWindow = object : Runnable {
+    /** Counts use of the app in front, warns for the last seconds, then puts the shield back for the next challenge. */
+    private val watchUse = object : Runnable {
         override fun run() {
             handler.removeCallbacks(this)
             val pkg = currentPkg
-            val now = System.currentTimeMillis()
-            if (pkg == null || pkg == packageName || !unlocked || delayView != null || pauseView != null || quitting || !Gate.windowed(pkg)) {
+            if (pkg == null || pkg == packageName || !unlocked || delayView != null || pauseView != null || quitting || !Gate.challenged(pkg)) {
                 hideBanner(); return
             }
-            val left = Gate.secondsLeft(pkg, now)
+            val calling = inCall()
+            val left = Gate.seen(pkg, counts = !calling)
             if (left == 0) {
                 hideBanner()
-                if (inCall() || breaks.covering) return // the next tick looks again
-                gate(pkg, now)?.let { showDelay(pkg, it, opened = true, timeUp = Prefs.windowUntil(pkg) in 1..now) }
+                if (!calling) showDelay(pkg, opened = true, timeUp = Gate.timeUp(pkg)) // after a call, the next tick looks again
                 return
             }
             if (left <= GateRules.WARN_SECS) showBanner(pkg, left) else hideBanner()
@@ -440,7 +433,7 @@ class BlockerService : AccessibilityService() {
     }
 
     private var banner: TextView? = null
-    /** App whose banner was tapped away, until its window ends. */
+    /** App whose banner was tapped away, until its next challenge. */
     private var bannerHushed: String? = null
 
     private fun showBanner(pkg: String, left: Int) {
@@ -490,7 +483,8 @@ class BlockerService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (delayView != null) return true
         if (Blocking.shouldBlock(pkg, now)) return false
-        showDelay(pkg, gate(pkg, now) ?: return false, opened = false)
+        if (!gate(pkg, now)) return false
+        showDelay(pkg, opened = false)
         return delayView != null
     }
 
@@ -499,13 +493,13 @@ class BlockerService : AccessibilityService() {
 
     private fun label(pkg: String): String = Prefs.renames[pkg] ?: appLabel(this, pkg)
 
-    private fun showDelay(pkg: String, state: GateRules.State, opened: Boolean, timeUp: Boolean = false) {
+    private fun showDelay(pkg: String, opened: Boolean, timeUp: Boolean = false) {
         if (!::wm.isInitialized || delayView != null) return
         // The app is already on screen: cover it first with the window that is ready to go.
         if (opened) showShield("")
         val v = ShieldView.forApp(
-            this, pkg, state, timeUp,
-            onStop = { Gate.stopped(timeUp); leaveDelay(toHome = true) },
+            this, pkg, timeUp,
+            onStop = { Gate.stopped(pkg, timeUp); leaveDelay(toHome = true) },
             onProceed = { continueDelay(timeUp) },
         )
         // Fades in over the home screen, but never over the app, which would show through.
@@ -530,7 +524,7 @@ class BlockerService : AccessibilityService() {
         if (delayPassed) return
         delayPassed = true
         val now = System.currentTimeMillis()
-        Gate.proceed(pkg, timeUp, now)
+        Gate.proceed(pkg, timeUp)
         passUntil[pkg] = now + DelayRules.GRACE_MS
         if (!delayOpened && Apps.launch(this, pkg)) {
             // Stay up until the app's window arrives, which also counts the open.
@@ -616,7 +610,7 @@ class BlockerService : AccessibilityService() {
     /** Tries the shield on [pkg] without opening anything or changing any count. */
     fun previewShield(pkg: String) {
         if (pauseView != null || delayView != null) return
-        showOver(ShieldView.forApp(this, pkg, GateRules.State.ASK, false, onStop = { hidePause() }, onProceed = { hidePause() }))
+        showOver(ShieldView.forApp(this, pkg, false, onStop = { hidePause() }, onProceed = { hidePause() }))
     }
 
     private fun showOver(v: ShieldView) {
